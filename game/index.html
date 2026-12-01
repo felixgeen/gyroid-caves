@@ -53,7 +53,8 @@
   #netStatus .code{font-size:30px;letter-spacing:8px;color:#ffd54a;text-shadow:0 0 12px rgba(255,200,40,.5);display:block;margin:4px 0;user-select:all}
   #netStatus a{color:#9ff;cursor:pointer;text-decoration:underline}
   #netHud{position:absolute;left:50%;top:10px;transform:translateX(-50%);font-size:13px;opacity:.85;text-shadow:0 0 6px #000;letter-spacing:1px}
-  .ntag{position:absolute;transform:translate(-50%,-100%);font-size:12px;font-weight:bold;white-space:nowrap;text-shadow:0 0 4px #000,0 0 2px #000}
+  .ntag{position:absolute;transform:translate(-50%,-100%);font-size:13px;font-weight:bold;letter-spacing:2px;white-space:nowrap;text-align:center;text-shadow:0 0 6px #000,0 0 2px #000}
+  .ntag small{display:block;font-size:10px;letter-spacing:1px;opacity:.75}
 </style>
 </head>
 <body>
@@ -1503,9 +1504,9 @@ function frame(now){
     if(z<=.5||!b.vis){ el.style.display='none'; return; }
     const X=(rel[0]*r[0]+rel[1]*r[1]+rel[2]*r[2])*1.25/z, Y=(rel[0]*u[0]+rel[1]*u[1]+rel[2]*u[2])*1.25/z;
     el.style.display='block'; el.style.color=b.hex;
-    el.style.left=(innerWidth/2+X*innerHeight)+'px'; el.style.top=(innerHeight/2-(Y+1.8/z)*innerHeight)+'px';
-    el.style.opacity=Math.max(.4,1-dist/160);
-    el.textContent=(b.human?'':'· ')+b.name;
+    el.style.left=(innerWidth/2+X*innerHeight)+'px'; el.style.top=(innerHeight/2-(Y+2.2/z)*innerHeight)+'px';
+    el.style.opacity=Math.max(.45,1-dist/160);
+    el.innerHTML=esc(b.name.toUpperCase())+'<small>'+Math.round(dist)+'m</small>';
   });
   document.getElementById('netHud').innerHTML = net.mode==='host' ? `HOSTING · code <b style="color:#ffd54a">${net.code}</b> · ${1+bots.filter(b=>b.human).length} players`
     : net.mode==='client' ? `ONLINE · lobby <b style="color:#ffd54a">${net.code}</b>` : '';
