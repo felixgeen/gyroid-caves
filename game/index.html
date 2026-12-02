@@ -46,6 +46,10 @@
   #playBtn{font:bold 20px Consolas,monospace;letter-spacing:8px;padding:10px 40px;background:#063;color:#cfe;border:1px solid #3c9;cursor:pointer}
   #playBtn:hover{background:#085}
   #mp{display:flex;gap:10px;align-items:center}
+  #droneRow{display:flex;gap:10px;align-items:center}
+  #droneIn{width:170px;accent-color:#3c9}
+  #droneVal{min-width:120px;color:#ffd54a}
+  #droneRow.off{opacity:.4}
   .mpb{font:bold 14px Consolas,monospace;letter-spacing:3px;padding:8px 14px;background:#023;color:#cfe;border:1px solid #3cc;cursor:pointer}
   .mpb:hover{background:#046}
   #codeIn{width:90px;text-align:center;text-transform:uppercase;letter-spacing:4px;background:#021216;color:#fff;border:1px solid #3cc;padding:7px;font:bold 16px Consolas,monospace;outline:none}
@@ -79,6 +83,7 @@
   <div id="setup">
     <label>NAME <input id="nameIn" maxlength="16" spellcheck="false" autocomplete="off"></label>
     <div id="swatches"></div>
+    <label id="droneRow">DRONES <input id="droneIn" type="range" min="0" max="9" step="1"> <span id="droneVal"></span></label>
     <div id="mp">
       <button id="hostBtn" class="mpb">HOST GAME</button>
       <span style="opacity:.6">or join</span>
@@ -1015,10 +1020,11 @@ function newLevel(seed,exact=false,levelNo=null){
 }
 // keep 9 participants: drones fill whatever slots humans don't
 const TOTAL_SLOTS=9;
+let droneSetting=9; // 0-8 = fixed number of drones, 9 = auto (fill the match up to TOTAL_SLOTS)
 function rebalanceBots(){
   const humans=1+bots.filter(b=>b.human).length;
   let ai=bots.filter(b=>!b.human);
-  const want=Math.max(0,TOTAL_SLOTS-humans);
+  const want=droneSetting>=9 ? Math.max(0,TOTAL_SLOTS-humans) : Math.min(droneSetting,Math.max(0,TOTAL_SLOTS-humans));
   while(ai.length<want){ const b=newBot(); bots.push(b); ai.push(b); }
   while(ai.length>want){ const b=ai.pop(); bots.splice(bots.indexOf(b),1); }
   assignBotColors();
@@ -1132,8 +1138,17 @@ function loadProfile(){
   P.name=(pr.name||'player'+((random()*900+100)|0)).slice(0,16);
   setColor(P, COLORS.includes(pr.hex)?pr.hex:COLORS[(random()*COLORS.length)|0]);
   nameIn.value=P.name;
+  if(Number.isInteger(pr.drones)&&pr.drones>=0&&pr.drones<=9) droneSetting=pr.drones;
+  showDrones();
 }
-function saveProfile(){ try{ localStorage.setItem('gyroidProfile',JSON.stringify({name:P.name,hex:P.hex})); }catch(e){} }
+function saveProfile(){ try{ localStorage.setItem('gyroidProfile',JSON.stringify({name:P.name,hex:P.hex,drones:droneSetting})); }catch(e){} }
+const droneIn=document.getElementById('droneIn'), droneVal=document.getElementById('droneVal');
+function showDrones(){ droneIn.value=droneSetting; droneVal.textContent=droneSetting>=9?'AUTO (fill to '+TOTAL_SLOTS+')':droneSetting===0?'NONE':droneSetting+''; }
+droneIn.oninput=()=>{
+  if(net.mode==='client') return showDrones();
+  droneSetting=+droneIn.value; showDrones(); saveProfile();
+  rebalanceBots(); if(net.mode==='host') net.sendRoster();
+};
 function drawSwatches(){
   swEl.innerHTML=COLORS.map(c=>`<b data-c="${c}" class="${c===P.hex?'sel':''}" style="background:${c};color:${c}"></b>`).join('')+'<b class="rnd" data-c="rnd" title="random">?</b>';
   nameIn.style.color=P.hex;
@@ -1145,7 +1160,7 @@ swEl.onclick=e=>{ const c=e.target.dataset&&e.target.dataset.c; if(!c) return;
 nameIn.oninput=()=>{ P.name=nameIn.value.trim().slice(0,16)||'player'; saveProfile(); };
 document.getElementById('playBtn').onclick=()=>{ if(!AC) AC=new AudioContext(); P.name=nameIn.value.trim().slice(0,16)||'player'; saveProfile(); cv.requestPointerLock(); };
 nameIn.onkeydown=e=>{ if(e.key==='Enter') document.getElementById('playBtn').click(); };
-loadProfile(); drawSwatches();
+loadProfile(); drawSwatches(); if(bots.length) rebalanceBots();
 cv.onclick=()=>{ if(!locked) cv.requestPointerLock(); };
 document.addEventListener('pointerlockchange',()=>{ locked=document.pointerLockElement===cv; startEl.style.display=locked?'none':'flex'; });
 document.addEventListener('mousemove',e=>{ if(!locked) return;
@@ -1345,7 +1360,8 @@ const net={
     document.getElementById('playBtn').textContent='PLAY OFFLINE';
     if(!quiet) this.setStatus('');
   },
-  setStatus(h){ this.status=h; document.getElementById('netStatus').innerHTML=h; },
+  setStatus(h){ this.status=h; document.getElementById('netStatus').innerHTML=h;
+    const c=this.mode==='client'; droneIn.disabled=c; document.getElementById('droneRow').classList.toggle('off',c); document.getElementById('droneRow').title=c?'the host decides the drone count':''; },
 };
 // remote entities: chase their last reported position, extrapolating with velocity
 function smoothProxy(b,dt){
