@@ -1208,8 +1208,9 @@ function killPlayer(by){
 function localDeath(by){
   P.shield=false; P.fuel=0; P.gat=0; P.aimT=0;
   P.alive=false; P.respawn=3; P.hurt=.6;
-  // your head comes off and the camera goes with it: you watch the world through its eyes as it tumbles
+  // your head comes off: the camera follows your charred helmet from behind as it tumbles
   P.fy=P.yaw; popHelmet(P); P.deathHelm=helmets[helmets.length-1];
+  P.deathBack=[-sin(P.yaw),0,-cos(P.yaw)]; P.dcam=P.pos.slice();
   sfx('gib'); burst(P.pos,P.color); center('fragged by '+(by?by.name:'?'));
 }
 // HOST: resolve a hit on anyone (you, a drone, or a remote human)
@@ -1824,15 +1825,13 @@ function frame(now){
   // camera: the player's eyes, or the floating camera on the end screen
   const ending=match.state==='end';
   updatePunch(dt);
-  // death cam: you see through your own helmet's eyes — the camera is welded just in front of its face
-  // and takes its full orientation (including roll) as it tumbles
+  // death cam: chase your own helmet from a couple of metres back, kept out of the rock, always looking at it
   let dc=null;
   if(!P.alive && !ending && P.deathHelm && helmets.includes(P.deathHelm)){
-    const h=P.deathHelm, f=norm(h.f), u=norm(h.u);
-    let pos=[h.p[0]+f[0]*.5+u[0]*.03, h.p[1]+f[1]*.5+u[1]*.03, h.p[2]+f[2]*.5+u[2]*.03];
-    if(world(...pos)<.08) pos=h.p.slice();                  // face pressed into the rock: look from the helmet centre
-    const r=norm(vcross(u,f));
-    dc={pos, f, u:vcross(f,r), r, yaw:Math.atan2(f[0],f[2]), pitch:Math.asin(Math.max(-1,Math.min(1,f[1])))};
+    const h=P.deathHelm, b=P.deathBack, want=[h.p[0]+b[0]*2.6, h.p[1]+1.1, h.p[2]+b[2]*2.6];
+    for(let k=0;k<10 && world(...want)<.5;k++) for(let i=0;i<3;i++) want[i]=want[i]*.75+h.p[i]*.25;
+    for(let i=0;i<3;i++) P.dcam[i]+=(want[i]-P.dcam[i])*Math.min(1,dt*7);
+    const d=sub(h.p,P.dcam); dc={pos:P.dcam, yaw:Math.atan2(d[0],d[2]), pitch:Math.atan2(d[1],Math.hypot(d[0],d[2]))};
   }
   const camPos=ending?match.camPos:dc?dc.pos:P.pos;
   const camYaw=ending?match.camYaw+(END_TIME-match.endT)*.22:dc?dc.yaw:P.yaw+punch.y;
@@ -1847,7 +1846,6 @@ function frame(now){
 
   // camera
   let f=[sin(camYaw)*cos(camPitch), sin(camPitch), cos(camYaw)*cos(camPitch)], r=norm([f[2],0,-f[0]]), u=[f[1]*r[2]-f[2]*r[1], f[2]*r[0]-f[0]*r[2], f[0]*r[1]-f[1]*r[0]];
-  if(dc){ f=dc.f; r=dc.r; u=dc.u; }   // helmet POV keeps the helmet's roll
   document.getElementById('xh').style.display=dc?'none':'';   // no crosshair while you're a flying head
   document.getElementById('reload').style.display=dc?'none':'';
   // r = cross(up,f) for x-right/y-up/z-forward ; u = cross(f,r)
