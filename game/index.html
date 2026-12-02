@@ -1114,7 +1114,9 @@ function punchHit(by,mag){
 // kind: 0 = player (blue), 1 = enemy (red), 2 = player gatling (pink)
 function addBeam(a,b,kind,col){beams.push({a:a.slice(),b:b.slice(),age:0,kind,col}); if(beams.length>MAXR) beams.shift();}
 // ---------- player colours ----------
-const COLORS=['#3fa9ff','#ff3b3b','#3bff6a','#ffd23b','#c03bff','#ff8a1f','#1fffe0','#ff4fd8','#9dff1f','#ffffff','#7a5cff','#ff7f7f'];
+// player/drone colours: chosen to stay clearly apart from every pickup colour (shield green, jetpack orange,
+// gatling pink, aim-assist red, invisibility white, ESP cyan) and from each other, and bright enough for dark caves
+const COLORS=['#3fa9ff','#ffd23b','#8040ff','#4a6a8a','#9a6a3a','#c8a0ff','#6b8f3a','#ffe8a0','#3f7bff','#a0c040','#ffb870','#d0b040'];
 const PINK=[1,.25,.75];
 const hex2rgb=h=>[1,3,5].map(i=>parseInt(h.substr(i,2),16)/255);
 const esc=t=>String(t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -1264,7 +1266,7 @@ function localDeath(by){
   P.alive=false; P.respawn=3; P.hurt=.6;
   // your head comes off: the camera follows your charred helmet from behind as it tumbles
   P.fy=P.yaw; popHelmet(P); P.deathHelm=helmets[helmets.length-1];
-  P.deathBack=[-sin(P.yaw),0,-cos(P.yaw)]; P.dcam=P.pos.slice();
+  P.orbYaw=P.yaw; P.orbPitch=-.35; P.orbDist=1;   // orbit starts behind and a little above, looking at the head
   sfx('gib'); burst(P.pos,P.color); center(by===P?'you killed yourself':'fragged by '+(by?by.name:'?'));
 }
 // HOST: resolve a hit on anyone (you, a drone, or a remote human)
@@ -1484,6 +1486,7 @@ document.addEventListener('pointerlockchange',()=>{
     if(played){ document.getElementById('playBtn').textContent='RESUME'; startEl.classList.add('paused'); } }
 });
 document.addEventListener('mousemove',e=>{ if(!locked) return;
+  if(!P.alive && P.deathHelm){ P.orbYaw+=e.movementX*.0022; P.orbPitch=Math.max(-1.45,Math.min(1.45,P.orbPitch-e.movementY*.0022)); return; }   // dead: orbit your head
   P.yaw+=e.movementX*.0022; P.pitch=Math.max(-1.55,Math.min(1.55,P.pitch-e.movementY*.0022)); });
 document.addEventListener('mousedown',e=>{ if(locked&&e.button===0&&!chatEl.classList.contains('open')) mouseDown=true; if(locked&&e.button===2) rightDown=true; });
 document.addEventListener('contextmenu',e=>{ if(locked) e.preventDefault(); });
@@ -1889,13 +1892,15 @@ function frame(now){
   // camera: the player's eyes, or the floating camera on the end screen
   const ending=match.state==='end';
   updatePunch(dt);
-  // death cam: chase your own helmet from a couple of metres back, kept out of the rock, always looking at it
+  // death cam: free orbit 3 m around your falling head — the mouse swings the camera around it.
+  // If rock is in the way the camera slides in closer instead of going through it.
   let dc=null;
   if(!P.alive && !ending && P.deathHelm && helmets.includes(P.deathHelm)){
-    const h=P.deathHelm, b=P.deathBack, want=[h.p[0]+b[0]*2.6, h.p[1]+1.1, h.p[2]+b[2]*2.6];
-    for(let k=0;k<10 && world(...want)<.5;k++) for(let i=0;i<3;i++) want[i]=want[i]*.75+h.p[i]*.25;
-    for(let i=0;i<3;i++) P.dcam[i]+=(want[i]-P.dcam[i])*Math.min(1,dt*7);
-    const d=sub(h.p,P.dcam); dc={pos:P.dcam, yaw:Math.atan2(d[0],d[2]), pitch:Math.atan2(d[1],Math.hypot(d[0],d[2]))};
+    const h=P.deathHelm, cy=P.orbYaw, cp=P.orbPitch;
+    const look=[sin(cy)*cos(cp), sin(cp), cos(cy)*cos(cp)], back=look.map(x=>-x);
+    const room=Math.min(3, traceWorld(h.p,back,3.3)-.35);
+    P.orbDist += (Math.max(.6,room)-P.orbDist)*Math.min(1,dt*(room<P.orbDist?20:8));   // snap in fast, ease back out
+    dc={pos:[h.p[0]+back[0]*P.orbDist, h.p[1]+back[1]*P.orbDist, h.p[2]+back[2]*P.orbDist], yaw:cy, pitch:cp};
   }
   const camPos=ending?match.camPos:dc?dc.pos:P.pos;
   const camYaw=ending?match.camYaw+(END_TIME-match.endT)*.22:dc?dc.yaw:P.yaw+punch.y;
