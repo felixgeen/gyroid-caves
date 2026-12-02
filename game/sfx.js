@@ -78,16 +78,14 @@ const SFX=(()=>{
       osc(filt(o,'lowpass',4500),t,'sawtooth',1900,90,.5,.1);
     },
     brail(o,t){ R.rail(o,t); },
-    // gatling: a mini railgun — same crack/thump/zap/energy-hiss recipe, ~4x shorter, brighter and
-    // a little higher, with slight random pitch per shot so 10 shots a second don't sound machine-identical
+    // gatling: tonal energy zap — pitched layers only, no noise bursts (a noise crack + thump fired 10x a
+    // second turns into a snare roll). Slight random pitch per shot so a burst doesn't sound machine-identical.
     gat(o,t){
-      const v=1+(Math.random()-.5)*.12;
-      noise(o,t,.02,.55,'highpass',2200,2200,.7,.0005);                         // crack
-      osc(drive(o),t,'sine',240*v,70*v,.12,.45,.001,.08,.1);                     // short thump
-      noise(o,t,.05,.2,'lowpass',3500,900,.7,.001,brown);                       // blast
-      noise(o,t,.2,.35,'bandpass',5200*v,1600*v,.8,.001,white,.15);             // energy hiss, darkening fast
-      osc(filt(o,'lowpass',6000),t,'sawtooth',2600*v,240*v,.13,.08,.001);      // zap
-      osc(filt(o,'bandpass',3300,10),t,'square',1650*v,1600*v,.07,.05,.001);   // thin metallic ping that sets it apart
+      const v=1+(Math.random()-.5)*.08;
+      osc(filt(o,'lowpass',5500),t,'sawtooth',2600*v,280*v,.11,.18,.001,.08);   // zap sweep
+      osc(filt(o,'bandpass',1800,3),t,'square',1300*v,520*v,.07,.07,.001);       // buzz
+      osc(drive(o),t,'sine',170*v,75*v,.09,.46,.001,.06);                         // short tonal body
+      osc(o,t,'triangle',3400*v,3200*v,.05,.04,.001);                             // ping on top
     },
     // jump: clean tone rising 170->370 Hz
     jump(o,t){ noise(o,t,.18,.3,'bandpass',420,1100,1.1,.012,white,.3); osc(o,t,'sine',105,62,.13,.45,.002); noise(o,t,.07,.25,'lowpass',320,180,.7,.002,brown); },

@@ -1160,7 +1160,7 @@ function fireRail(){
   net.shot(start,end,gat?2:0,bcol,victim,pkHit);
   if(pkHit>=0){ if(net.mode==='client') pickBoom(pkHit,pickPos(picks[pkHit],Tn)); else destroyPick(pkHit); }
   else if(!victim && tHit<650){ addDecal(end,bcol); burst(end,bcol,{n:12,spd:[3,10],size:[.06,.16],life:[.3,.7],blobs:0,flash:false,normal:grad(...end)}); }
-  sfx('rail');   // gatling uses the railgun sound for now (its own 'gat' recipe is kept in sfx.js)
+  sfx(gat?'gat':'rail');
   // view punch: one rail kick snaps back; each gatling shot in a burst kicks harder, so holding fire climbs
   const now=performance.now()/1000; P.streak=(now-(P.lastShot||0)<.35)?(P.streak||0)+1:0; P.lastShot=now;
   if(gat) kick(.45+Math.min(P.streak,15)*.09, (random()-.5)*(.4+Math.min(P.streak,15)*.05)); else kick(1.6,(random()-.5)*.4);
@@ -1600,6 +1600,7 @@ const net={
       if(!h.alive) return;
       const col=Array.isArray(m.c)?m.c:h.color;
       addBeam(m.a,m.b,m.k,col);
+      if(len(sub(m.a,P.pos))<200) sfx(m.k===2?'gat':'brail',m.a,.7);
       const victim=m.v?(m.v==='H'?P:bots.find(b=>b.id===m.v)):null;
       const pki=(typeof m.pk==='number' && m.pk>=0 && m.pk<3) ? m.pk : -1;
       this.bcast({t:'beam',a:m.a,b:m.b,k:m.k,c:col,h:(victim||pki>=0)?1:0},h);
@@ -1681,7 +1682,7 @@ const net={
       case 'beam': {
         addBeam(m.a,m.b,m.k,m.c);
         if(!m.h){ addDecal(m.b,m.c); if(len(sub(m.b,P.pos))<120) burst(m.b,m.c,{n:10,spd:[3,10],size:[.06,.16],life:[.3,.7],blobs:0,flash:false,normal:grad(...m.b)}); }
-        if(len(sub(m.a,P.pos))<200) sfx('brail',m.a,.7);
+        if(len(sub(m.a,P.pos))<200) sfx(m.k===2?'gat':'brail',m.a,.7);
         break; }
       case 'pkboom': if(picks[m.i] && (picks[m.i].active || !itemDebris[m.i] || itemDebris[m.i].t>1)) pickBoom(m.i,m.p); break;
       case 'kill': {
