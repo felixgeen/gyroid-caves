@@ -1,0 +1,64 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Gyroid Caves — sound check</title>
+<style>
+  body{background:#071014;color:#cfe;font:14px Consolas,monospace;margin:0;padding:28px 36px;max-width:980px}
+  h1{letter-spacing:6px;color:#aff;margin:0 0 4px} p{opacity:.75;margin:4px 0 18px}
+  h2{margin:26px 0 8px;font-size:15px;letter-spacing:3px;color:#ffd54a}
+  table{border-collapse:collapse;width:100%} td{padding:7px 10px;border-bottom:1px solid #123;vertical-align:middle}
+  td.k{color:#9ff;white-space:nowrap} td.d{opacity:.7;font-size:12px}
+  button{font:bold 12px Consolas,monospace;letter-spacing:1px;padding:6px 12px;background:#0b2a30;color:#bff;border:1px solid #2aa;cursor:pointer;margin-right:6px}
+  button:hover{background:#114048} button.orig{border-color:#a83;color:#fd9;background:#2a2008} button[disabled]{opacity:.35;cursor:default}
+  #jet{background:#3a1208;border-color:#f64;color:#fca}
+</style></head><body>
+<h1>SOUND CHECK</h1>
+<p>Each row plays your original file next to the version rebuilt in code (sfx.js). Original files load from <code>../sfx/</code>, so they only play when you run this page locally from the repo folder. They are not published.</p>
+<h2>REBUILT FROM YOUR FILES</h2>
+<table id="pairs"></table>
+<h2>NEW SOUNDS</h2>
+<table id="news"></table>
+<h2>LOOPS</h2>
+<table>
+  <tr><td class="k">jetpack thrust</td><td><button id="jet">HOLD TO FLY</button></td><td class="d">rocket rumble: filtered brown noise, 13 Hz flicker, slow filter wobble, hiss on top; whoomp on ignition</td></tr>
+  <tr><td class="k">cave ambience</td><td><button id="amb">TOGGLE</button></td><td class="d">deep 90 Hz bed plus random water drips placed around you</td></tr>
+</table>
+<script src="sfx.js"></script>
+<script>
+const PAIRS=[
+  ['rail','railgun shoot.wav','your railgun shot (other players\' shots use the same sound, placed in 3D)'],
+  ['gat','gattling gun shoot.wav','gatling shot'],
+  ['jump','jumping sound.wav','jump'],
+  ['shield','lost shield sound.wav','shield breaks'],
+  ['gib','hit with railgun sound gib death.wav','death / gib (yours flat, others placed where they die)'],
+  ['shieldPick','shield pickup.wav','shield pickup'],
+  ['jetPick','jetpack pickup.wav','jetpack pickup'],
+  ['gatPick','gattling gun pickup.wav','gatling pickup'],
+  ['chat','typed message sound notification.wav','incoming chat message'],
+];
+const NEWS=[
+  ['djump','double jump'],['land','landing thud (louder the harder you land)'],['frag','you fragged someone'],
+  ['sputter','jetpack runs out of fuel'],['gatEmpty','gatling runs dry'],['respawn','you respawn'],
+  ['pickSpawn','a pickup reappears (placed in 3D)'],['impact','rail hits rock (placed in 3D)'],
+  ['beep','next-cave countdown 3-2-1'],['go','new cave starts'],['win','you win the match'],['lose','someone else wins'],
+  ['join','player joined'],['leave','player left'],['drip','cave water drip'],
+];
+let AC=null; const ctx=()=>{ if(!AC){ AC=new AudioContext(); SFX.ensure(AC); } if(AC.state==='suspended') AC.resume(); return AC; };
+const playKind=k=>{ ctx(); setTimeout(()=>SFX.play(k),30); };
+const pairs=document.getElementById('pairs');
+for(const [k,file,desc] of PAIRS){
+  const tr=document.createElement('tr'); const a=new Audio('../sfx/'+encodeURIComponent(file));
+  tr.innerHTML=`<td class="k">${k}</td><td><button class="orig">ORIGINAL</button><button>REBUILT</button></td><td class="d">${desc}<br><span style="opacity:.6">${file}</span></td>`;
+  const [bo,br]=tr.querySelectorAll('button');
+  a.onerror=()=>{ bo.disabled=true; bo.title='original not available here'; };
+  bo.onclick=()=>{ a.currentTime=0; a.play(); }; br.onclick=()=>playKind(k);
+  pairs.appendChild(tr);
+}
+const news=document.getElementById('news');
+for(const [k,desc] of NEWS){ const tr=document.createElement('tr'); tr.innerHTML=`<td class="k">${k}</td><td><button>PLAY</button></td><td class="d">${desc}</td>`; tr.querySelector('button').onclick=()=>playKind(k); news.appendChild(tr); }
+const jb=document.getElementById('jet');
+const jon=()=>{ ctx(); SFX.setJet(true); }, joff=()=>SFX.setJet(false);
+jb.onmousedown=jon; jb.onmouseup=joff; jb.onmouseleave=joff; jb.ontouchstart=jon; jb.ontouchend=joff;
+let ambOn=false; document.getElementById('amb').onclick=()=>{ ctx(); ambOn=!ambOn; SFX.ambience(ambOn); };
+// keep the listener at the origin so drips are placed around you
+let last=performance.now(); (function loop(now){ if(AC) SFX.tick([0,0,0],[0,0,-1],[0,1,0],(now-last)/1000); last=now; requestAnimationFrame(loop); })(last);
+</script>
+</body></html>
