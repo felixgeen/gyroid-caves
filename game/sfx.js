@@ -84,7 +84,7 @@ const SFX=(()=>{
       const v=ac.createOscillator(), vg=ac.createGain(); v.frequency.value=28; vg.gain.value=18; v.connect(vg); vg.connect(s.frequency); v.start(t); v.stop(t+.35);
       noise(o,t,.3,.08,'bandpass',1100,700,1.5,.005,white,.6);
     },
-    // gib death: long noisy splatter with crackle, then a ringing second hit at ~1.4 s
+    // gib death: one noisy splatter with crackle and a low thump, fading out over ~1.3 s
     gib(o,t){
       osc(o,t,'sine',95,38,.35,.6,.002);
       const g=ac.createGain(); g.gain.setValueAtTime(.7,t); g.gain.linearRampToValueAtTime(.62,t+.5); g.gain.linearRampToValueAtTime(.22,t+.8); g.gain.linearRampToValueAtTime(.12,t+1.2); g.gain.exponentialRampToValueAtTime(.001,t+1.5); g.connect(o);
@@ -92,8 +92,6 @@ const SFX=(()=>{
       const lg=ac.createGain(); lg.gain.value=.4; lfo.connect(lg); lg.connect(crack.gain); lfo.start(t); lfo.stop(t+1.55); crack.connect(g);
       const s=ac.createBufferSource(); s.buffer=white; s.loop=true; const f=ac.createBiquadFilter(); f.type='lowpass'; f.Q.value=.6;
       f.frequency.setValueAtTime(7000,t); f.frequency.exponentialRampToValueAtTime(2600,t+1.3); s.connect(f); f.connect(crack); s.start(t,Math.random()); s.stop(t+1.55);
-      const t2=t+1.38;
-      noise(o,t2,.08,.35,'bandpass',1800,1200,1,.002); noise(o,t2,.55,.12,'lowpass',3500,1500,.7,.01,white,.4); osc(o,t2,'sine',80,45,.15,.25,.002);
     },
     die(o,t){ R.gib(o,t); },
     // shield pickup: rising shimmer sweep with sparkly chirps (~0.75 s)
