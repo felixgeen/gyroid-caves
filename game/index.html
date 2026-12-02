@@ -1197,7 +1197,7 @@ function hostHit(killer,victim){
   victim.alive=false; victim.respawn=2.5; victim.target=null; victim.deaths=(victim.deaths||0)+1;
   if(victim.human){ victim.deadUntil=performance.now()+1500; victim.shield=false; }
   if(killer===P) sfx('frag');
-  burst(victim.pos,victim.color); if(victim!==P) sfx('gib',victim.pos,.8);
+  burst(victim.pos,victim.color); if(victim!==P) killer===P ? sfx('gib',null,1) : sfx('gib',victim.pos,.8);
   net.bcast({t:'kill',k:killer.id,v:victim.id,p:victim.pos});
   awardFrag(killer,victim);
 }
@@ -1688,7 +1688,7 @@ const net={
       case 'kill': {
         const k=this.proxy(m.k), v=this.proxy(m.v);
         if(m.v===P.id) localDeath(k);
-        else if(v){ v.alive=false; burst(m.p,v.color); sfx('gib',m.p,.8); }
+        else if(v){ v.alive=false; burst(m.p,v.color); m.k===P.id ? sfx('gib',null,1) : sfx('gib',m.p,.8); }
         if(m.k===P.id) sfx('frag');
         if(k&&v) addFeed(`${tag(k)} ⟶ ${tag(v)}`);
         break; }

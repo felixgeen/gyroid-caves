@@ -2,7 +2,7 @@
 // Recipes were matched to reference sounds by their measured length, pitch sweep and noisiness.
 // Usage: SFX.ensure(audioContext); SFX.play('rail'); SFX.play('gib',[x,y,z]); SFX.tick(camPos,fwd,up);
 const SFX=(()=>{
-  let ac=null, out=null, rev=null, white=null, brown=null;
+  let ac=null, out=null, rev=null, white=null, brown=null, wpn=null;
   let jet=null, jetOn=false, amb=null, dripT=2, lis=[0,0,0], DRIVE=null;
 
   function ensure(ctx){
@@ -11,6 +11,7 @@ const SFX=(()=>{
     // master bus compressor/limiter: stops stacked hits clipping and glues the punch
     const comp=ac.createDynamicsCompressor(); comp.threshold.value=-12; comp.knee.value=6; comp.ratio.value=10; comp.attack.value=.002; comp.release.value=.18;
     out.connect(comp); comp.connect(ac.destination);
+    wpn=ac.createGain(); wpn.connect(out);   // your own weapon sounds: ducked for a moment when you score a kill
     const sr=ac.sampleRate, n=sr*2;
     white=ac.createBuffer(1,n,sr); brown=ac.createBuffer(1,n,sr);
     const w=white.getChannelData(0), b=brown.getChannelData(0); let last=0;
@@ -53,13 +54,13 @@ const SFX=(()=>{
   }
   function filt(o,type,freq,q=.7){ const f=ac.createBiquadFilter(); f.type=type; f.frequency.value=freq; f.Q.value=q; f.connect(o); return f; }
   // where a sound goes: your own sounds play flat, world sounds are placed in 3D. Both get a little cave reverb.
-  function dest(pos,vol){
+  function dest(pos,vol,bus=out){
     const g=ac.createGain(); g.gain.value=vol; const send=ac.createGain(); send.connect(rev);
     if(pos){
       const p=ac.createPanner(); p.panningModel='HRTF'; p.distanceModel='inverse'; p.refDistance=8; p.rolloffFactor=1.1; p.maxDistance=300;
       if(p.positionX){ p.positionX.value=pos[0]; p.positionY.value=pos[1]; p.positionZ.value=pos[2]; } else p.setPosition(...pos);
       g.connect(p); p.connect(out); p.connect(send); send.gain.value=.45;
-    } else { g.connect(out); g.connect(send); send.gain.value=.15; }
+    } else { g.connect(bus); g.connect(send); send.gain.value=.15; }
     return g;
   }
 
@@ -166,8 +167,15 @@ const SFX=(()=>{
     },
     // chat message received: tiny high tick
     chat(o,t){ osc(o,t,'sine',6300,6000,.12,.12,.002,.12,.6); osc(o,t,'triangle',6000,4500,.12,.05,.002); },
-    // you fragged someone: bright two-tone confirm
-    frag(o,t){ noise(o,t,.05,.55,'bandpass',2400,1800,2.5,.001); osc(filt(o,'bandpass',3100,8),t,'sawtooth',620,600,.14,.25,.001); osc(drive(o),t,'sine',95,42,.28,.8,.001,.2,.15); },
+    // you fragged someone: a hard metallic "TSSK-CLANK" hit marker. It sits above the railgun's range and lands
+    // 60 ms after the shot so your own rail doesn't mask it.
+    frag(o,t){
+      t+=.06;
+      noise(o,t,.018,.45,'highpass',6000,6000,.7,.0005);                         // tick
+      metal(filt(o,'highpass',1500),t,2300,.4,.34);                               // clank ring
+      osc(filt(o,'bandpass',3600,6),t,'square',3600,3500,.09,.2,.001);           // bite
+      osc(o,t,'sine',420,300,.1,.25,.001);                                        // little weight under it
+    },
     // match won / lost
     win(o,t){ [523,659,784,1047,1319].forEach((f,i)=>osc(o,t+i*.09,'triangle',f,f,.5-i*.04,.18)); noise(o,t+.3,.6,.07,'bandpass',4000,6000,2,.1); },
     lose(o,t){ [392,311,262,196].forEach((f,i)=>osc(o,t+i*.16,'triangle',f,f*.99,.45,.18)); osc(o,t+.5,'sine',98,60,.8,.2,.02); },
@@ -197,7 +205,13 @@ const SFX=(()=>{
   function play(kind,pos,vol=1){
     if(!ac || !R[kind]) return;
     if(ac.state!=='running' && !(window.OfflineAudioContext && ac instanceof OfflineAudioContext)) return;   // don't pile up sounds while suspended
-    R[kind](dest(pos,vol),ac.currentTime+.005);
+    const t=ac.currentTime+.005;
+    if(kind==='frag'){   // your kill: pull your own shot down for a moment so the hit + splat cut through
+      wpn.gain.cancelScheduledValues(t); wpn.gain.setValueAtTime(wpn.gain.value,t);
+      wpn.gain.linearRampToValueAtTime(.15,t+.03); wpn.gain.setValueAtTime(.15,t+.35); wpn.gain.linearRampToValueAtTime(1,t+.7);
+    }
+    const own=!pos && (kind==='rail'||kind==='gat');
+    R[kind](dest(pos,vol,own?wpn:out),t);
   }
 
   // jetpack thrust loop: rocket rumble (filtered brown noise) with a flickering wobble and hiss on top
