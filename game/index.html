@@ -231,9 +231,7 @@ float bridgeSD(vec3 p){
   float yc=-2.8-a;
   float op = q.y<yc ? abs(x)-a : length(vec2(x,q.y-yc))-a;
   wall=max(wall,-op);
-  float rails=sb2(vec2(abs(q.z)-1.2,q.y-.12),vec2(.07,.12));
-  float sl=sb3(vec3(mod(q.x,1.2)-.6,q.y-.05,q.z),vec3(.14,.06,1.6));
-  return min(min(min(deck,par),min(cor,wall)),min(rails,sl));
+  return min(min(deck,par),min(cor,wall));
 }
 // straight bore through the rock along the bridge so it really runs "through" the cave
 float boreSD(vec3 p){ vec3 q=brLocal(p); return sb2(vec2(q.z,q.y-6.),vec2(uBr1.y+6.,7.))-2.; }
@@ -285,10 +283,16 @@ float detail(vec3 p, float lim){
   }
   return d*uL1.z*uL1.w;
 }
-float world(vec3 p){ return min(base(p)+detail(p,300.), structSD(p)); }
+// bridge + pillars are blended into the cave's base shape *before* the fractal detail, so they read as
+// natural rock arches/columns grown from the cave (same noise layers, colours and banding as the walls)
+const float STRUCT_BLEND=2.5;
+float sminW(float a,float b,float k){float h=clamp(.5+.5*(b-a)/k,0.,1.);return mix(b,a,h)-k*h*(1.-h);}
+float baseS(vec3 p){ return sminW(base(p),structSD(p),STRUCT_BLEND); }
+float world(vec3 p){ return baseS(p)+detail(p,300.); }
 // render version: detail limit shrinks with distance t
 float lodLim(float t){ return 300./(1.+t*.035); }
-float worldL(vec3 p,float t){ return min(base(p)+detail(p,lodLim(t)), structSD(p)); }
+uniform float uDet;   // highest fractal layer frequency the GPU can afford (auto quality: 300 = all 8 layers)
+float worldL(vec3 p,float t){ return baseS(p)+detail(p,min(lodLim(t),uDet)); }
 `;
 
 const ss = (a,b,x)=>{ let t=Math.min(Math.max((x-a)/(b-a),0),1); return t*t*(3-2*t); };
@@ -322,9 +326,10 @@ function world(x,y,z){
     else if(VARIANT===2){ dd += sg*abs(2*(sx+sy+sz))/(a*3); sg=-sg; }
     else { dd += sg*abs(ss(0,.3,sx)+ss(0,.3,sy)+ss(0,.3,sz))/(a*4); sg=-sg; }
   }
-  return min(d + dd*L.det*L.amp, structSD(x,y,z));
+  return smin(d,structSD(x,y,z),2.5) + dd*L.det*L.amp;   // same blend as the shader's baseS()
 }
 // ---- structures (mirror of the GLSL) ----
+function smin(a,b,k){ const h=Math.max(0,Math.min(1,.5+.5*(b-a)/k)); return b+(a-b)*h-k*h*(1-h); }
 const fmod=(a,b)=>a-b*Math.floor(a/b);
 const sb2=(px,py,bx,by)=>{const qx=abs(px)-bx,qy=abs(py)-by;return Math.hypot(max(qx,0),max(qy,0))+min(max(qx,qy),0);};
 const sb3=(px,py,pz,bx,by,bz)=>{const qx=abs(px)-bx,qy=abs(py)-by,qz=abs(pz)-bz;return Math.hypot(max(qx,0),max(qy,0),max(qz,0))+min(max(qx,max(qy,qz)),0);};
@@ -336,8 +341,7 @@ function bridgeSD(x,y,z){
   let wall=max(abs(qz)-(w-.8), qy+1);
   const op = qy<yc ? abs(ax)-a : Math.hypot(ax,qy-yc)-a;
   wall=max(wall,-op);
-  const rails=sb2(abs(qz)-1.2,qy-.12,.07,.12), sl=sb3(fmod(qx,1.2)-.6,qy-.05,qz,.14,.06,1.6);
-  return min(deck,par,cor,wall,rails,sl);
+  return min(deck,par,cor,wall);
 }
 function boreSD(x,y,z){ const [,qy,qz]=brLocal(x,y,z); return sb2(qz,qy-6,LV.br.w+6,7)-2; }
 function pillarSD(x,y,z){
@@ -735,28 +739,8 @@ void main(){
       // rock colour: palette base + wavy sediment bands
       float bands=smoothstep(.25,.75,.5+.5*sin(p.y*uL2.z+sin(p.x*.04+p.z*.031)*3.));
       vec3 alb=mix(uBase,uBand,bands*uL3.x);
-      float spec=0.;
-      if(structSD(p)<.0012*t+.03){
-        // dressed stone blocks: 2m x 1m courses, staggered, mortar lines, per-block tint
-        float hz = abs(n.x)>abs(n.z) ? p.z : p.x;
-        if(uBr1.x>0.){ vec3 q=brLocal(p); if(abs(n.y)<.7 && abs(dot(n.xz,vec2(-uBr0.y,uBr0.x)))>.7) hz=q.x; }
-        float row=floor(p.y), bx=hz*.5+.5*mod(row,2.);
-        vec2 cell=vec2(floor(bx),row), fp=vec2(fract(bx)*2.,fract(p.y));
-        float mortar=smoothstep(.0,.07,min(min(fp.x,2.-fp.x)*.5,min(fp.y,1.-fp.y)));
-        float h=fract(sin(dot(cell,vec2(12.9898,78.233)))*43758.5453);
-        alb = mix(mix(uBase,vec3(.62,.6,.56),.55), uBand, .25)*(.8+.3*h);
-        alb *= .55+.45*mortar;
-        if(uBr1.x>0.){
-          vec3 q=brLocal(p);
-          if(q.y>-.02 && q.y<.3 && abs(q.z)<1.7){
-            if(abs(abs(q.z)-1.2)<.09 && q.y>.11){ alb=vec3(.3,.31,.33); spec=1.; }   // steel rail
-            else if(q.y<.13){ alb=vec3(.24,.16,.1)*(.8+.4*h); }                     // timber sleeper
-          }
-        }
-      }
       if(p.y<uL2.w) alb*=.45+.4*cos(vec3(1,2,3)*.5-p.y*.08+uL3.y);   // murky "water" tint
       col = alb*(lamp*1.1*fall*uLamp + (.5+.5*n.y)*uFog*5.5 + max(n.y,0.)*.12*smoothstep(-60.,60.,p.y))*ao;
-      col += spec*pow(max(dot(reflect(rd,n),-rd),0.),24.)*fall*uLamp*.8;
       // pickups light the rock around them
       for(int i=0;i<3;i++){ if(uPick[i].w>0.){ vec3 L=uPick[i].xyz-p; float l2=dot(L,L);
         col += PCOL[i]*max(dot(n,L*inversesqrt(l2)),0.)*4./(1.+l2)*ao; } }
@@ -859,7 +843,7 @@ gl.linkProgram(prog);gl.useProgram(prog);
 const vb=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,vb);
 gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
 const loc=gl.getAttribLocation(prog,'p');gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
-const U={};for(const n of['uRes','uTime','uHurt','uCam','uRot','uVar','uBots','uBA','uBB','uCharge','uRecoil','uGun','uBob','uGat','uPick','uEdge','uL0','uL1','uL2','uL3','uBase','uBand','uFog','uLamp','uBr0','uBr1','uPil','uMe','uBotC','uBCol','uDec','uDecC','uHelm','uHelmF','uHelmU','uN'])U[n]=gl.getUniformLocation(prog,n);
+const U={};for(const n of['uRes','uTime','uHurt','uCam','uRot','uVar','uBots','uBA','uBB','uCharge','uRecoil','uGun','uBob','uGat','uPick','uEdge','uL0','uL1','uL2','uL3','uBase','uBand','uFog','uLamp','uBr0','uBr1','uPil','uMe','uBotC','uBCol','uDec','uDecC','uHelm','uHelmF','uHelmU','uN','uDet'])U[n]=gl.getUniformLocation(prog,n);
 // ---------- creatures: facing + loose helmets ----------
 // The model is a fixed pose in the shader; JS only works out which way each one faces
 // and spawns a charred helmet when one dies. Must match CS/CY in the shader.
@@ -948,16 +932,27 @@ gl.bindVertexArray(null); gl.bindBuffer(gl.ARRAY_BUFFER,vb);
 let renderScale=.75;
 function resize(){cv.width=(innerWidth*renderScale)|0;cv.height=(innerHeight*renderScale)|0;gl.viewport(0,0,cv.width,cv.height);}
 addEventListener('resize',resize);resize();
-// automatic resolution: drop the render scale when frames run slow (e.g. a MacBook Air GPU),
-// creep back up toward your [ ] setting when there's headroom
-const autoRes={max:renderScale, acc:0, n:0, cool:0};
+// automatic quality: drop the render scale when frames run slow (e.g. a MacBook Air GPU),
+// creep back up toward your [ ] setting when there's headroom —
+// and the number of fractal rock layers drawn. Slow machine: resolution down to 0.55, then fewer rock layers,
+// then resolution down to 0.4. Headroom: rock layers come back first, then resolution.
+// Collision always uses the full rock, so gameplay is identical on every machine.
+const DET_TIERS=[300,160,90,50];                    // highest layer frequency: 8, 7, 6, 5 layers (last one fading)
+const autoRes={max:renderScale, acc:0, n:0, cool:0, det:0};
 function autoResTick(dt){
   if(dt>.1 || document.hidden) return;            // ignore hitches and background tabs
   autoRes.acc+=dt; autoRes.n++; autoRes.cool-=dt;
   if(autoRes.acc<1) return;
   const ms=autoRes.acc/autoRes.n*1000; autoRes.acc=0; autoRes.n=0;
-  if(ms>22 && renderScale>.4){ renderScale=Math.max(.4,renderScale-.05); resize(); autoRes.cool=4; }          // under ~45 fps
-  else if(ms<18 && renderScale<autoRes.max-.001 && autoRes.cool<=0){ renderScale=Math.min(autoRes.max,renderScale+.05); resize(); autoRes.cool=2; }
+  if(ms>22){                                                                                                   // under ~45 fps
+    if(renderScale>.55){ renderScale=Math.max(.55,renderScale-.05); resize(); }
+    else if(autoRes.det<DET_TIERS.length-1) autoRes.det++;
+    else if(renderScale>.4){ renderScale=Math.max(.4,renderScale-.05); resize(); }
+    autoRes.cool=4;
+  } else if(ms<18 && autoRes.cool<=0){
+    if(autoRes.det>0 && renderScale>=.55-.001){ autoRes.det--; autoRes.cool=3; }
+    else if(renderScale<autoRes.max-.001){ renderScale=Math.min(autoRes.max,renderScale+.05); resize(); autoRes.cool=2; }
+  }
 }
 
 // ============================================================================
@@ -1801,6 +1796,7 @@ function frame(now){
   const dBuf=new Float32Array(MAXD*4).fill(-1), dcBuf=new Float32Array(MAXD*3);
   decals.forEach((d,i)=>{ dBuf.set([...d.p,d.age],i*4); dcBuf.set(d.col,i*3); });
   gl.uniform4fv(U.uDec,dBuf); gl.uniform3fv(U.uDecC,dcBuf);
+  gl.uniform1f(U.uDet, DET_TIERS[autoRes.det]);
   gl.uniform4i(U.uN, Math.min(decals.length,MAXD), Math.min(beams.length,MAXR), chars.length, helmets.length);
   // pass 1: raymarched scene (writes linear depth)
   gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.ALWAYS); gl.depthMask(true); gl.disable(gl.BLEND);
@@ -1823,7 +1819,7 @@ function frame(now){
   const board=[P,...bots].slice().sort((a,b)=>b.frags-a.frags);
   elScore.innerHTML=`<b>FRAGS ${P.frags} / ${FRAG_LIMIT}</b> &nbsp; deaths ${P.deaths}<br><span style="font-size:13px;opacity:.75">`+
     board.slice(0,4).map(e=>`${tag(e)} ${e.frags}`).join('<br>')+'</span>';
-  elInfo.innerHTML=`cave ${match.level}: ${LV.pal.name} ${LV.shapeName} [N]<br>rock: ${VARIANT_NAMES[VARIANT]} [1-4]<br>scale ${renderScale.toFixed(2)}${renderScale<autoRes.max-.001?' (auto, max '+autoRes.max.toFixed(1)+')':''} [ ]<br>${fps} fps`;
+  elInfo.innerHTML=`cave ${match.level}: ${LV.pal.name} ${LV.shapeName} [N]<br>rock: ${VARIANT_NAMES[VARIANT]} [1-4]<br>scale ${renderScale.toFixed(2)}${renderScale<autoRes.max-.001?' (auto, max '+autoRes.max.toFixed(1)+')':''} [ ]<br>rock detail ${['high','medium','low','lowest'][autoRes.det]} (auto)<br>${fps} fps`;
   elFeed.innerHTML=feed.map(f=>`<div style="opacity:${Math.min(1,f.t)}">${f.s}</div>`).join('');
   elRel.style.width=(P.cool>0?100*(1-P.cool/P.coolMax):100)+'%';
   // power-up HUD
