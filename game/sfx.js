@@ -103,14 +103,25 @@ const SFX=(()=>{
       metal(filt(o,'highpass',900),t+.04,1340,.45,.035);
       noise(o,t,.4,.1,'bandpass',4500,2500,1.5,.002,white,.2);          // glassy shimmer of the pieces
     },
-    // gib death: one noisy splatter with crackle and a low thump, fading out over ~1.3 s
+    // gib death: a big wet splat — meaty thump, resonant squelches sweeping down, a gurgle, then droplets pattering
     gib(o,t){
-      osc(o,t,'sine',95,38,.35,.6,.002);
-      const g=ac.createGain(); g.gain.setValueAtTime(.7,t); g.gain.linearRampToValueAtTime(.62,t+.5); g.gain.linearRampToValueAtTime(.22,t+.8); g.gain.linearRampToValueAtTime(.12,t+1.2); g.gain.exponentialRampToValueAtTime(.001,t+1.5); g.connect(o);
-      const crack=ac.createGain(); crack.gain.value=.6; const lfo=ac.createOscillator(); lfo.type='square'; lfo.frequency.value=23;
-      const lg=ac.createGain(); lg.gain.value=.4; lfo.connect(lg); lg.connect(crack.gain); lfo.start(t); lfo.stop(t+1.55); crack.connect(g);
-      const s=ac.createBufferSource(); s.buffer=white; s.loop=true; const f=ac.createBiquadFilter(); f.type='lowpass'; f.Q.value=.6;
-      f.frequency.setValueAtTime(7000,t); f.frequency.exponentialRampToValueAtTime(2600,t+1.3); s.connect(f); f.connect(crack); s.start(t,Math.random()); s.stop(t+1.55);
+      osc(drive(o),t,'sine',115,34,.45,.85,.001,.28,.1);                      // the body hit
+      noise(o,t,.03,.5,'bandpass',2200,1400,.9,.0005);                         // burst
+      const sq=(dt,f0,f1,dur,pk,q,wob)=>{                                      // squelch: resonant noise band diving down, wobbling
+        const s=ac.createBufferSource(); s.buffer=white; s.loop=true; const f=ac.createBiquadFilter(); f.type='bandpass'; f.Q.value=q;
+        f.frequency.setValueAtTime(f0,t+dt); f.frequency.exponentialRampToValueAtTime(f1,t+dt+dur);
+        const l=ac.createOscillator(); l.frequency.value=wob; const lg=ac.createGain(); lg.gain.value=f1*.6; l.connect(lg); lg.connect(f.frequency);
+        s.connect(f); f.connect(amp(t+dt,pk,.004,dur,o,.25)); s.start(t+dt,Math.random()); s.stop(t+dt+dur+.05); l.start(t+dt); l.stop(t+dt+dur+.05);
+      };
+      sq(0,1500,240,.38,.75,5,19); sq(.02,900,170,.55,.6,4,13); sq(.09,2400,600,.25,.3,6,27);
+      // gurgle: low wet noise chopped by an irregular gate
+      const gs=ac.createBufferSource(); gs.buffer=brown; gs.loop=true; const gf=ac.createBiquadFilter(); gf.type='lowpass'; gf.frequency.value=700; gf.Q.value=3;
+      const gate=ac.createGain(); gate.gain.value=.5; const gl=ac.createOscillator(); gl.type='square'; gl.frequency.setValueAtTime(14,t); gl.frequency.linearRampToValueAtTime(7,t+.8);
+      const glg=ac.createGain(); glg.gain.value=.5; gl.connect(glg); glg.connect(gate.gain);
+      gs.connect(gf); gf.connect(gate); gate.connect(amp(t+.05,.5,.03,.8,o,.3)); gs.start(t,Math.random()); gs.stop(t+.9); gl.start(t); gl.stop(t+.9);
+      // droplets: little wet plips, thick at first then thinning out
+      for(let i=0;i<26;i++){ const dt=.06+Math.pow(i/26,1.6)*1.05+Math.random()*.03, f=500+Math.random()*1300, pk=.22*(1-.7*i/26)*(.5+.5*Math.random());
+        osc(o,t+dt,'sine',f,f*.45,.035+Math.random()*.03,pk,.001); noise(o,t+dt,.02,pk*.7,'bandpass',f*1.3,f*.6,9,.0005); }
     },
     die(o,t){ R.gib(o,t); },
     // shield pickup: armour plates — two bright metal "CHING"s with a scrape of plate on plate between/after
