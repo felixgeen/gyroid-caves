@@ -17,6 +17,12 @@
   #reload{position:absolute;left:50%;top:calc(50% + 22px);width:60px;height:3px;margin-left:-30px;background:#033}
   #reload i{display:block;height:100%;background:#6ff;width:100%}
   #feed{position:absolute;right:16px;bottom:16px;font-size:14px;text-align:right}
+  #chat{position:absolute;left:16px;bottom:16px;width:min(460px,60vw);font-size:14px;pointer-events:none}
+  #chatLog div{padding:2px 6px;margin-top:2px;background:rgba(0,0,0,.35);text-shadow:0 0 3px #000;word-wrap:break-word;transition:opacity .6s}
+  #chatLog div.old{opacity:0}
+  #chat.open #chatLog div.old{opacity:.85}
+  #chatIn{display:none;width:100%;margin-top:6px;box-sizing:border-box;font:14px Consolas,monospace;padding:5px 8px;background:rgba(0,10,14,.85);color:#fff;border:1px solid #3c9;outline:none;pointer-events:auto}
+  #chat.open #chatIn{display:block}
   #center{position:absolute;left:0;right:0;top:30%;text-align:center;font-size:28px;text-shadow:0 0 10px #000}
   #pw{position:absolute;left:16px;bottom:16px;font-size:16px;line-height:1.7;text-shadow:0 0 6px #000}
   #pw .bar{display:inline-block;width:120px;height:8px;background:#311;vertical-align:middle;margin:0 6px;border:1px solid #844}
@@ -33,6 +39,8 @@
   #intro{position:absolute;left:0;right:0;top:18%;text-align:center;font-size:30px;letter-spacing:4px;text-shadow:0 0 12px #000;transition:opacity .5s}
   #intro small{display:block;font-size:15px;letter-spacing:2px;opacity:.8;margin-top:6px}
   .plabel{position:absolute;transform:translate(-50%,-100%);font-size:12px;font-weight:bold;letter-spacing:2px;white-space:nowrap;text-shadow:0 0 6px #000,0 0 2px #000}
+  #start.paused h1::after{content:' — PAUSED';font-size:.4em;letter-spacing:4px;opacity:.7}
+  #start.paused #droneRow{order:-1;padding:8px 14px;border:1px solid #ffd54a;background:rgba(40,30,0,.5)}
   #start{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;background:rgba(0,0,0,.6);text-align:center}
   #start h1{font-size:54px;letter-spacing:12px;margin:0;color:#aff;text-shadow:0 0 20px #0aa}
   #start p{opacity:.85;line-height:1.6}
@@ -50,6 +58,7 @@
   #droneIn{width:170px;accent-color:#3c9}
   #droneVal{min-width:120px;color:#ffd54a}
   #droneRow.off{opacity:.4}
+  #micBtn.on{background:#063;border-color:#3c9;color:#cfe}
   .mpb{font:bold 14px Consolas,monospace;letter-spacing:3px;padding:8px 14px;background:#023;color:#cfe;border:1px solid #3cc;cursor:pointer}
   .mpb:hover{background:#046}
   #codeIn{width:90px;text-align:center;text-transform:uppercase;letter-spacing:4px;background:#021216;color:#fff;border:1px solid #3cc;padding:7px;font:bold 16px Consolas,monospace;outline:none}
@@ -58,6 +67,7 @@
   #netStatus a{color:#9ff;cursor:pointer;text-decoration:underline}
   #netHud{position:absolute;left:50%;top:10px;transform:translateX(-50%);font-size:13px;opacity:.85;text-shadow:0 0 6px #000;letter-spacing:1px}
   .ntag{position:absolute;transform:translate(-50%,-100%);font-size:13px;font-weight:bold;letter-spacing:2px;white-space:nowrap;text-align:center;text-shadow:0 0 6px #000,0 0 2px #000}
+  .ntag .spk{color:#fff;letter-spacing:0}
   .ntag small{display:block;font-size:10px;letter-spacing:1px;opacity:.75}
 </style>
 </head>
@@ -69,6 +79,7 @@
   <div id="score"></div>
   <div id="info"></div>
   <div id="feed"></div>
+  <div id="chat"><div id="chatLog"></div><input id="chatIn" maxlength="120" spellcheck="false" autocomplete="off" placeholder="say something… (Enter to send, Esc to cancel)"></div>
   <div id="center"></div>
   <div id="pw"></div>
   <div id="labels"></div>
@@ -90,11 +101,12 @@
       <input id="codeIn" maxlength="5" placeholder="CODE" spellcheck="false" autocomplete="off">
       <button id="joinBtn" class="mpb">JOIN</button>
     </div>
+    <button id="micBtn" class="mpb" title="proximity voice — hold V and nearby players hear you, echoing through the cave">ALLOW MIC (hold V to talk)</button>
     <div id="netStatus"></div>
     <button id="playBtn">PLAY OFFLINE</button>
   </div>
   <p>
-  WASD move · SPACE jump · MOUSE aim · LMB rail (knocks you back — rail-jump!)<br>
+  WASD move · SPACE jump · MOUSE aim · LMB rail (knocks you back — rail-jump!) · Y chat · hold V talk · TAB/ESC menu<br>
   DEATHMATCH — first to 50 frags · N skip to next cave · 1-4 rock type · [ ] render scale · ESC release mouse<br>pickups: <span style='color:#5f8'>SHIELD</span> survive one hit · <span style='color:#f64'>JETPACK</span> hold SPACE to fly · <span style='color:#f6c'>GATLING</span> hold LMB, 5 rails/s</p>
 </div>
 
@@ -1158,17 +1170,29 @@ swEl.onclick=e=>{ const c=e.target.dataset&&e.target.dataset.c; if(!c) return;
   if(net.mode!=='client' && bots.some(b=>b.hex===P.hex)) assignBotColors();   // keep everyone distinct
   drawSwatches(); saveProfile(); };
 nameIn.oninput=()=>{ P.name=nameIn.value.trim().slice(0,16)||'player'; saveProfile(); };
-document.getElementById('playBtn').onclick=()=>{ if(!AC) AC=new AudioContext(); P.name=nameIn.value.trim().slice(0,16)||'player'; saveProfile(); cv.requestPointerLock(); };
+setInterval(()=>{ if(net.mode==='host') net.bcast({t:'hb'}); else if(net.mode==='client') net.toHost({t:'hb'}); },1000);   // keeps tabbed-out players connected
+addEventListener('pagehide',()=>{ if(net.mode!=='off') net.leave(true); });
+document.getElementById('micBtn').onclick=()=>voice.getMic();
+document.getElementById('playBtn').onclick=()=>{ if(!AC) AC=new AudioContext(); if(AC.state==='suspended') AC.resume(); P.name=nameIn.value.trim().slice(0,16)||'player'; saveProfile(); cv.requestPointerLock(); };
 nameIn.onkeydown=e=>{ if(e.key==='Enter') document.getElementById('playBtn').click(); };
 loadProfile(); drawSwatches(); if(bots.length) rebalanceBots();
 cv.onclick=()=>{ if(!locked) cv.requestPointerLock(); };
-document.addEventListener('pointerlockchange',()=>{ locked=document.pointerLockElement===cv; startEl.style.display=locked?'none':'flex'; });
+let played=false;   // once you've been in the game, the start screen doubles as the pause menu (TAB / ESC)
+document.addEventListener('pointerlockchange',()=>{
+  locked=document.pointerLockElement===cv; startEl.style.display=locked?'none':'flex';
+  if(locked) played=true;
+  else { voice.talk(false); mouseDown=false; for(const k in keys) keys[k]=false;
+    if(played){ document.getElementById('playBtn').textContent='RESUME'; startEl.classList.add('paused'); } }
+});
 document.addEventListener('mousemove',e=>{ if(!locked) return;
   P.yaw+=e.movementX*.0022; P.pitch=Math.max(-1.55,Math.min(1.55,P.pitch-e.movementY*.0022)); });
-document.addEventListener('mousedown',e=>{ if(locked&&e.button===0) mouseDown=true; });
+document.addEventListener('mousedown',e=>{ if(locked&&e.button===0&&!chatEl.classList.contains('open')) mouseDown=true; });
 document.addEventListener('mouseup',e=>{ if(e.button===0) mouseDown=false; });
 addEventListener('keydown',e=>{
+  if(e.code==='Tab'){ e.preventDefault(); if(locked) document.exitPointerLock(); else if(played) cv.requestPointerLock(); return; }
   if(e.target&&e.target.tagName==='INPUT') return;     // typing your name isn't gameplay
+  if(e.code==='KeyY' && locked && !e.repeat){ e.preventDefault(); openChat(); return; }
+  if(e.code==='KeyV' && !e.repeat) voice.talk(true);
   keys[e.code]=true;
   if(e.code==='Space'){ e.preventDefault(); if(!e.repeat) jumpQueued=true; }
   if(e.code==='KeyN' && match.state==='play' && net.mode!=='client') newLevel((Math.random()*2**31)|0);
@@ -1179,7 +1203,8 @@ addEventListener('keydown',e=>{
   if(e.code==='BracketLeft'){ renderScale=Math.max(.3,renderScale-.1); resize(); }
   if(e.code==='BracketRight'){ renderScale=Math.min(1.5,renderScale+.1); resize(); }
 });
-addEventListener('keyup',e=>{ keys[e.code]=false; });
+addEventListener('keyup',e=>{ keys[e.code]=false; if(e.code==='KeyV') voice.talk(false); });
+addEventListener('blur',()=>voice.talk(false));
 
 // ============================================================================
 //  NETWORK (PeerJS / WebRTC). The host's browser is the authority:
@@ -1187,6 +1212,105 @@ addEventListener('keyup',e=>{ keys[e.code]=false; });
 //  own movement and checks their own shots; the host sanity-checks hits.
 // ============================================================================
 const CODE_ALPHA='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+// ---- proximity voice chat (open mic, positional, with cave reverb + echo) ----
+// Every pair of humans opens a direct WebRTC audio call (the lower peer id dials).
+// Each incoming voice runs: source → occlusion low-pass → 3D panner → dry out + send into a shared cave reverb/echo bus.
+const VOICE_NEAR=6, VOICE_FAR=70;
+const voice={
+  mic:null, ptt:false, silent:null, calls:{}, chans:{}, bus:null, occT:0,
+  ctx(){ if(!AC) AC=new AudioContext(); if(AC.state==='suspended') AC.resume(); return AC; },
+  // a shared "cave" bus: long dark reverb tail plus a slapback echo off the far wall
+  makeBus(){
+    const ac=this.ctx(), sr=ac.sampleRate, len=(sr*3.2)|0, ir=ac.createBuffer(2,len,sr);
+    for(let c=0;c<2;c++){ const d=ir.getChannelData(c);
+      for(let i=0;i<len;i++){ const t=i/sr; d[i]=(Math.random()*2-1)*Math.exp(-t*2.1)*(t<.012?t/.012:1); }
+      for(const [tt,a] of [[.045,.7],[.083,.5],[.131,.45],[.19,.3]]){ const k=((tt+c*.007)*sr)|0; d[k]+=a; d[k+1]-=a*.6; } }   // early reflections
+    const conv=ac.createConvolver(); conv.buffer=ir;
+    const damp=ac.createBiquadFilter(); damp.type='lowpass'; damp.frequency.value=2600;
+    const wet=ac.createGain(); wet.gain.value=.55;
+    const dl=ac.createDelay(1), fb=ac.createGain(), dlf=ac.createBiquadFilter(), echo=ac.createGain();
+    dl.delayTime.value=.32; fb.gain.value=.38; dlf.type='lowpass'; dlf.frequency.value=1800; echo.gain.value=.4;
+    const input=ac.createGain();
+    input.connect(conv); conv.connect(damp); damp.connect(wet); wet.connect(ac.destination);
+    input.connect(dl); dl.connect(dlf); dlf.connect(fb); fb.connect(dl); dlf.connect(echo); echo.connect(ac.destination);
+    return input;
+  },
+  // push-to-talk: the mic track is always in the call but only enabled while V is held
+  outStream(){
+    if(this.mic) return this.mic;
+    if(!this.silent) this.silent=this.ctx().createMediaStreamDestination().stream;
+    return this.silent;
+  },
+  async getMic(){
+    this.ctx(); if(this.mic) return true;
+    try{ this.mic=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}}); }
+    catch(e){ addFeed('<b>microphone blocked</b> — allow it in the browser to talk'); this.showBtn(); return false; }
+    this.setTalk(this.ptt); this.applyTrack(); this.showBtn(); return true;
+  },
+  async talk(on){
+    this.ptt=on;
+    if(on && !this.mic){ if(!(await this.getMic())) { this.ptt=false; return; } }
+    this.setTalk(this.ptt);
+  },
+  setTalk(on){ if(this.mic) for(const t of this.mic.getAudioTracks()) t.enabled=on; },
+  applyTrack(){
+    const track=this.outStream().getAudioTracks()[0];
+    for(const c of Object.values(this.calls)){ const pc=c.peerConnection; if(!pc) continue;
+      for(const s of pc.getSenders()) if(s.track===null||s.track.kind==='audio') s.replaceTrack(track).catch(()=>{}); }
+  },
+  showBtn(){ const b=document.getElementById('micBtn'); if(!b) return;
+    b.textContent=this.mic?'MIC READY — hold V to talk':'ALLOW MIC (hold V to talk)'; b.classList.toggle('on',!!this.mic); },
+  attach(peer){
+    peer.on('call',call=>{ if(this.calls[call.peer]) { try{this.calls[call.peer].close();}catch(e){} } call.answer(this.outStream()); this.wire(call); });
+  },
+  wire(call){
+    this.calls[call.peer]=call;
+    call.on('stream',st=>this.listen(call.peer,st));
+    const end=()=>{ if(this.calls[call.peer]===call){ delete this.calls[call.peer]; this.unlisten(call.peer); } };
+    call.on('close',end); call.on('error',end);
+  },
+  listen(pid,st){
+    this.unlisten(pid);
+    const ac=this.ctx(); if(!this.bus) this.bus=this.makeBus();
+    const el=new Audio(); el.muted=true; el.srcObject=st; el.play().catch(()=>{});   // Chrome only feeds WebRTC audio to WebAudio if an element plays it
+    const src=ac.createMediaStreamSource(st), occ=ac.createBiquadFilter(), pan=ac.createPanner(), dry=ac.createGain(), send=ac.createGain(), an=ac.createAnalyser();
+    occ.type='lowpass'; occ.frequency.value=20000;
+    pan.panningModel='HRTF'; pan.distanceModel='linear'; pan.refDistance=VOICE_NEAR; pan.maxDistance=VOICE_FAR; pan.rolloffFactor=1;
+    dry.gain.value=1; send.gain.value=.8; an.fftSize=256;
+    src.connect(an); src.connect(occ); occ.connect(pan); pan.connect(dry); dry.connect(ac.destination); pan.connect(send); send.connect(this.bus);
+    this.chans[pid]={el,src,occ,pan,dry,an,buf:new Uint8Array(128),talk:0,vis:true};
+  },
+  unlisten(pid){ const c=this.chans[pid]; if(!c) return; try{ c.src.disconnect(); c.pan.disconnect(); c.dry.disconnect(); c.el.srcObject=null; }catch(e){} delete this.chans[pid]; },
+  // dial everyone in the lobby we don't have a call with yet; hang up on people who left
+  sync(){
+    if(net.mode==='off'||!net.peer||!net.peer.id) return;
+    const me=net.peer.id, want=new Set();
+    for(const e of bots) if(e.human&&e.pid) want.add(e.pid);
+    for(const pid of Object.keys(this.calls)) if(!want.has(pid)){ try{ this.calls[pid].close(); }catch(e){} delete this.calls[pid]; this.unlisten(pid); }
+    for(const pid of want) if(!this.calls[pid] && me<pid){ try{ this.wire(net.peer.call(pid,this.outStream())); }catch(e){} }
+  },
+  reset(){ for(const pid of Object.keys(this.calls)){ try{ this.calls[pid].close(); }catch(e){} this.unlisten(pid); } this.calls={}; },
+  // place the listener at the camera and each voice at its player; muffle voices behind rock; light up talkers
+  update(camPos,f,u,dt){
+    if(!AC||!Object.keys(this.chans).length) return;
+    const L=AC.listener, t=AC.currentTime;
+    if(L.positionX){ L.positionX.setValueAtTime(camPos[0],t); L.positionY.setValueAtTime(camPos[1],t); L.positionZ.setValueAtTime(camPos[2],t);
+      L.forwardX.setValueAtTime(f[0],t); L.forwardY.setValueAtTime(f[1],t); L.forwardZ.setValueAtTime(f[2],t);
+      L.upX.setValueAtTime(u[0],t); L.upY.setValueAtTime(u[1],t); L.upZ.setValueAtTime(u[2],t); }
+    else { L.setPosition(...camPos); L.setOrientation(...f,...u); }
+    this.occT-=dt; const recheck=this.occT<=0; if(recheck) this.occT=.25;
+    for(const [pid,c] of Object.entries(this.chans)){
+      const e=bots.find(b=>b.pid===pid); if(!e) continue;
+      const p=e.pos;
+      if(c.pan.positionX){ c.pan.positionX.setTargetAtTime(p[0],t,.05); c.pan.positionY.setTargetAtTime(p[1],t,.05); c.pan.positionZ.setTargetAtTime(p[2],t,.05); }
+      else c.pan.setPosition(...p);
+      if(recheck){ c.vis=los(camPos,p); c.occ.frequency.setTargetAtTime(c.vis?20000:700,t,.1); c.dry.gain.setTargetAtTime(c.vis?1:.55,t,.1); }
+      c.an.getByteTimeDomainData(c.buf); let s=0; for(const v of c.buf){ const x=(v-128)/128; s+=x*x; }
+      c.talk=Math.sqrt(s/c.buf.length)>.02?.4:Math.max(0,c.talk-dt);
+      e.talking=c.talk>0;
+    }
+  },
+};
 const net={
   mode:'off', peer:null, conn:null, code:'', conns:[], seq:0, sendT:0, status:'',
   shot(a,b,k,c,victim){
@@ -1197,10 +1321,15 @@ const net={
   bcast(m,except=null){ if(this.mode!=='host') return; for(const h of bots) if(h.human&&h.conn&&h!==except&&h.conn.open) h.conn.send(m); },
   send(h,m){ if(this.mode==='host'&&h.conn&&h.conn.open) h.conn.send(m); },
   toHost(m){ if(this.mode==='client'&&this.conn&&this.conn.open) this.conn.send(m); },
-  roster(){ return [P,...bots].map(e=>({id:e.id,name:e.name,hex:e.hex,frags:e.frags||0,deaths:e.deaths||0,human:e===P||!!e.human})); },
-  sendRoster(){ this.bcast({t:'roster',list:this.roster()}); },
+  roster(){ return [P,...bots].map(e=>({id:e.id,name:e.name,hex:e.hex,frags:e.frags||0,deaths:e.deaths||0,human:e===P||!!e.human,
+    pid:e===P?(this.peer&&this.peer.id):e.conn?e.conn.peer:undefined})); },
+  sendRoster(){ this.bcast({t:'roster',list:this.roster()}); for(const b of bots) if(b.conn) b.pid=b.conn.peer; voice.sync(); },
   tick(dt){
     if(this.mode==='off') return;
+    // a closed tab doesn't always fire 'close' — treat 8s of silence as gone
+    const now=performance.now();
+    if(this.mode==='host') for(const h of bots.filter(b=>b.human)) if(now-(h.lastMsg||now)>8000){ h.lastMsg=now; try{ h.conn.close(); }catch(e){} this.dropClient(h.conn); }
+    if(this.mode==='client' && this.lastMsg && now-this.lastMsg>8000){ this.lastMsg=0; this.hostGone(); return; }
     this.sendT-=dt; if(this.sendT>0) return; this.sendT=.05;           // 20 Hz
     const r3=v=>v.map(x=>Math.round(x*100)/100);
     if(this.mode==='host'){
@@ -1215,7 +1344,7 @@ const net={
     this.leave(true);
     this.code=Array.from({length:5},()=>CODE_ALPHA[(random()*CODE_ALPHA.length)|0]).join('');
     this.setStatus('creating lobby…');
-    const peer=this.peer=new Peer('gyroid-'+this.code);
+    const peer=this.peer=new Peer('gyroid-'+this.code); voice.attach(peer);
     peer.on('open',()=>{ this.mode='host'; P.id='H'; this.showHost(); addFeed('hosting lobby <b>'+this.code+'</b>'); });
     peer.on('error',e=>{ if(e.type==='unavailable-id'){ this.host(); return; } this.setStatus('error: '+esc(e.type||e)); });
     peer.on('connection',conn=>{
@@ -1226,6 +1355,7 @@ const net={
   },
   onHostMsg(conn,m){
     let h=bots.find(b=>b.conn===conn);
+    if(h) h.lastMsg=performance.now();
     if(m.t==='hello'){
       if(h) return;
       if(bots.filter(b=>b.human).length>=7){ conn.send({t:'full'}); return; }
@@ -1237,6 +1367,11 @@ const net={
       conn.send({t:'welcome',you:h.id,seed:LV.seed,n:match.level,st:match.state,w:match.winner?match.winner.id:null,endT:match.endT,list:this.roster(),code:this.code});
       this.sendRoster(); addFeed(tag(h)+' joined'); this.showHost();
       return;
+    }
+    if(m.t==='chat' && h){
+      const now=performance.now(); if(now-(h.chatT||0)<700) return; h.chatT=now;   // light spam limit
+      const x=String(m.x||'').replace(/\s+/g,' ').trim().slice(0,120); if(!x) return;
+      addChat(h,x); this.bcast({t:'chat',id:h.id,x},h); return;
     }
     if(!h) return;
     if(m.t==='st'){
@@ -1277,7 +1412,7 @@ const net={
     if(!window.Peer){ this.setStatus('multiplayer library failed to load (offline?)'); return; }
     this.leave(true);
     this.setStatus('connecting to '+code+'…');
-    const peer=this.peer=new Peer();
+    const peer=this.peer=new Peer(); voice.attach(peer);
     peer.on('open',()=>{
       const conn=this.conn=peer.connect('gyroid-'+code,{reliable:true,serialization:'json'});
       conn.on('open',()=>{ conn.send({t:'hello',name:P.name,hex:P.hex}); });
@@ -1296,12 +1431,15 @@ const net={
       keep.add(r.id);
       let b=bots.find(x=>x.id===r.id);
       if(!b){ b={id:r.id,pos:[0,-999,0],vel:[0,0,0],tgt:null,alive:false}; bots.push(b); }
-      b.name=r.name; b.frags=r.frags; b.deaths=r.deaths; b.human=r.human; setColor(b,r.hex);
+      b.name=r.name; b.frags=r.frags; b.deaths=r.deaths; b.human=r.human; b.pid=r.pid; setColor(b,r.hex);
     }
     bots=bots.filter(b=>keep.has(b.id));
+    voice.sync();
   },
   onClientMsg(m){
+    this.lastMsg=performance.now();
     switch(m.t){
+      case 'chat': { const w=this.proxy(m.id); if(w) addChat(w,String(m.x).slice(0,120)); break; }
       case 'welcome':
         this.mode='client'; P.id=m.you; bots=[];
         newLevel(m.seed,true,m.n);
@@ -1353,6 +1491,7 @@ const net={
   },
   leave(quiet=false){
     const was=this.mode;
+    voice.reset();
     if(this.peer){ try{ this.peer.destroy(); }catch(e){} }
     this.peer=null; this.conn=null; this.mode='off';
     if(was==='host'){ bots=bots.filter(b=>!b.human); rebalanceBots(); }
@@ -1373,6 +1512,28 @@ function smoothProxy(b,dt){
 }
 document.getElementById('hostBtn').onclick=()=>net.host();
 document.getElementById('joinBtn').onclick=()=>net.join(document.getElementById('codeIn').value);
+// ---- public text chat (Y) ----
+const chatEl=document.getElementById('chat'), chatLog=document.getElementById('chatLog'), chatIn=document.getElementById('chatIn');
+const CHAT_SHOW=12;   // seconds a line stays up before fading (all recent lines reappear while typing)
+function openChat(){ for(const k in keys) keys[k]=false; mouseDown=false; chatEl.classList.add('open'); chatIn.value=''; chatIn.focus(); }
+function closeChat(){ chatEl.classList.remove('open'); chatIn.blur(); }
+function addChat(who,text){
+  const d=document.createElement('div'); d.innerHTML=(who?tag(who)+': ':'')+esc(text); d.dataset.t=performance.now();
+  chatLog.appendChild(d); while(chatLog.children.length>8) chatLog.firstChild.remove();
+}
+setInterval(()=>{ const now=performance.now(); for(const d of chatLog.children) d.classList.toggle('old',now-d.dataset.t>CHAT_SHOW*1000); },500);
+function sendChat(text){
+  text=text.replace(/\s+/g,' ').trim().slice(0,120); if(!text) return;
+  addChat(P,text);
+  if(net.mode==='host') net.bcast({t:'chat',id:P.id,x:text});
+  else net.toHost({t:'chat',x:text});
+}
+chatIn.onkeydown=e=>{
+  e.stopPropagation();
+  if(e.key==='Enter'){ sendChat(chatIn.value); closeChat(); }
+  else if(e.key==='Escape'){ closeChat(); }
+};
+chatIn.onblur=()=>chatEl.classList.remove('open');
 document.getElementById('codeIn').onkeydown=e=>{ if(e.key==='Enter') document.getElementById('joinBtn').click(); };
 { const j=new URLSearchParams(location.search).get('join'); if(j) document.getElementById('codeIn').value=j.toUpperCase(); }
 
@@ -1522,10 +1683,12 @@ function frame(now){
     el.style.display='block'; el.style.color=b.hex;
     el.style.left=(innerWidth/2+X*innerHeight)+'px'; el.style.top=(innerHeight/2-(Y+2.2/z)*innerHeight)+'px';
     el.style.opacity=Math.max(.45,1-dist/160);
-    el.innerHTML=esc(b.name.toUpperCase())+'<small>'+Math.round(dist)+'m</small>';
+    el.innerHTML=(b.talking?'<span class="spk">◀))</span> ':'')+esc(b.name.toUpperCase())+'<small>'+Math.round(dist)+'m</small>';
   });
-  document.getElementById('netHud').innerHTML = net.mode==='host' ? `HOSTING · code <b style="color:#ffd54a">${net.code}</b> · ${1+bots.filter(b=>b.human).length} players`
-    : net.mode==='client' ? `ONLINE · lobby <b style="color:#ffd54a">${net.code}</b>` : '';
+  voice.update(camPos,f,u,dt);
+  const micTxt=net.mode==='off'?'':voice.ptt&&voice.mic?' · <b style="color:#6f9">◀)) TALKING</b>':' · hold V to talk';
+  document.getElementById('netHud').innerHTML = (net.mode==='host' ? `HOSTING · code <b style="color:#ffd54a">${net.code}</b> · ${1+bots.filter(b=>b.human).length} players`
+    : net.mode==='client' ? `ONLINE · lobby <b style="color:#ffd54a">${net.code}</b>` : '')+micTxt;
   if(labelTick<=0) labelTick=.2;
   // level intro title
   elIntro.style.opacity=Math.min(1,match.introT);
