@@ -3,11 +3,14 @@
 // Usage: SFX.ensure(audioContext); SFX.play('rail'); SFX.play('gib',[x,y,z]); SFX.tick(camPos,fwd,up);
 const SFX=(()=>{
   let ac=null, out=null, rev=null, white=null, brown=null;
-  let jet=null, jetOn=false, amb=null, dripT=2, lis=[0,0,0];
+  let jet=null, jetOn=false, amb=null, dripT=2, lis=[0,0,0], DRIVE=null;
 
   function ensure(ctx){
     if(ac || !ctx) return ac;
-    ac=ctx; out=ac.createGain(); out.gain.value=.8; out.connect(ac.destination);
+    ac=ctx; out=ac.createGain(); out.gain.value=1.1;
+    // master bus compressor/limiter: stops stacked hits clipping and glues the punch
+    const comp=ac.createDynamicsCompressor(); comp.threshold.value=-12; comp.knee.value=6; comp.ratio.value=10; comp.attack.value=.002; comp.release.value=.18;
+    out.connect(comp); comp.connect(ac.destination);
     const sr=ac.sampleRate, n=sr*2;
     white=ac.createBuffer(1,n,sr); brown=ac.createBuffer(1,n,sr);
     const w=white.getChannelData(0), b=brown.getChannelData(0); let last=0;
@@ -17,6 +20,7 @@ const SFX=(()=>{
     for(let c=0;c<2;c++){ const d=ir.getChannelData(c); for(let i=0;i<len;i++){ const t=i/sr; d[i]=(Math.random()*2-1)*Math.exp(-t*2.6)*(t<.01?t/.01:1); } }
     const conv=ac.createConvolver(); conv.buffer=ir; const lp=ac.createBiquadFilter(); lp.type='lowpass'; lp.frequency.value=3000;
     rev=ac.createGain(); rev.connect(conv); conv.connect(lp); lp.connect(out);
+    DRIVE=new Float32Array(1024); for(let i=0;i<1024;i++){ const x=i/511.5-1; DRIVE[i]=Math.tanh(x*3.5)/Math.tanh(3.5); }
     return ac;
   }
 
@@ -36,6 +40,7 @@ const SFX=(()=>{
     if(f1!==f0) f.frequency.exponentialRampToValueAtTime(f1,t+dur);
     s.connect(f); f.connect(amp(t,peak,atk,dur,o,hold)); s.start(t,Math.random()*1.5); s.stop(t+dur+.05); return s;
   }
+  function drive(o){ const w=ac.createWaveShaper(); w.curve=DRIVE; w.oversample='2x'; w.connect(o); return w; }   // saturation for punch
   function filt(o,type,freq,q=.7){ const f=ac.createBiquadFilter(); f.type=type; f.frequency.value=freq; f.Q.value=q; f.connect(o); return f; }
   // where a sound goes: your own sounds play flat, world sounds are placed in 3D. Both get a little cave reverb.
   function dest(pos,vol){
@@ -52,11 +57,15 @@ const SFX=(()=>{
   const R={
     // railgun: bright noisy zap that darkens as it fades (~0.85 s) + thin descending zap + low punch
     rail(o,t){
+      noise(o,t,.035,.7,'highpass',1600,1600,.7,.001);                 // crack
+      const d=drive(o);
+      osc(d,t,'sine',190,36,.34,.62,.001,.2,.12);                        // heavy body thump (saturated)
+      osc(d,t,'square',110,40,.14,.22,.001);                             // grit
+      noise(o,t,.12,.3,'lowpass',2500,600,.7,.001,brown);                // blast
       const g=ac.createGain(); g.gain.setValueAtTime(.6,t); g.gain.linearRampToValueAtTime(.5,t+.4); g.gain.linearRampToValueAtTime(.22,t+.6); g.gain.exponentialRampToValueAtTime(.001,t+.95); g.connect(o);
       const s=ac.createBufferSource(); s.buffer=white; s.loop=true; const f=ac.createBiquadFilter(); f.type='bandpass'; f.Q.value=.7;
       f.frequency.setValueAtTime(3600,t); f.frequency.exponentialRampToValueAtTime(950,t+.8); s.connect(f); f.connect(g); s.start(t,Math.random()); s.stop(t+.95);
-      osc(filt(o,'lowpass',4500),t,'sawtooth',1900,90,.5,.09);
-      osc(o,t,'sine',130,42,.22,.25,.002);
+      osc(filt(o,'lowpass',4500),t,'sawtooth',1900,90,.5,.1);
     },
     brail(o,t){ R.rail(o,t); },
     // gatling: sharp click into a low 150->65 Hz thump (~0.2 s)
@@ -66,9 +75,9 @@ const SFX=(()=>{
       osc(filt(o,'lowpass',1500),t,'sawtooth',320,110,.08,.08);
     },
     // jump: clean tone rising 170->370 Hz
-    jump(o,t){ osc(o,t,'sine',170,370,.26,.32,.02,.14,.6); },
+    jump(o,t){ noise(o,t,.18,.3,'bandpass',420,1100,1.1,.012,white,.3); osc(o,t,'sine',105,62,.13,.45,.002); noise(o,t,.07,.25,'lowpass',320,180,.7,.002,brown); },
     // double jump: higher and airier
-    djump(o,t){ osc(o,t,'triangle',260,640,.18,.2,.01,.13); noise(o,t,.18,.12,'bandpass',1400,3200,1.2,.02); },
+    djump(o,t){ noise(o,t,.22,.32,'bandpass',700,2300,1.2,.015,white,.35); osc(o,t,'sine',130,80,.12,.3,.002); },
     // shield breaks: slightly buzzy tone falling 520->280 Hz
     shield(o,t){
       const s=osc(filt(o,'lowpass',1800),t,'square',520,280,.32,.2,.005,.28,.7);
@@ -84,8 +93,7 @@ const SFX=(()=>{
       const s=ac.createBufferSource(); s.buffer=white; s.loop=true; const f=ac.createBiquadFilter(); f.type='lowpass'; f.Q.value=.6;
       f.frequency.setValueAtTime(7000,t); f.frequency.exponentialRampToValueAtTime(2600,t+1.3); s.connect(f); f.connect(crack); s.start(t,Math.random()); s.stop(t+1.55);
       const t2=t+1.38;
-      noise(o,t2,.06,.3,'bandpass',2000,2000,1); noise(o,t2,.65,.1,'bandpass',3500,2500,.8,.01,white,.5);
-      for(const [fr,p] of [[1507,.14],[2584,.09],[1400,.08],[3460,.05]]) osc(o,t2,'sine',fr,fr*.985,.75,p,.002,.75,.3);
+      noise(o,t2,.08,.35,'bandpass',1800,1200,1,.002); noise(o,t2,.55,.12,'lowpass',3500,1500,.7,.01,white,.4); osc(o,t2,'sine',80,45,.15,.25,.002);
     },
     die(o,t){ R.gib(o,t); },
     // shield pickup: rising shimmer sweep with sparkly chirps (~0.75 s)
@@ -113,7 +121,7 @@ const SFX=(()=>{
     // chat message received: tiny high tick
     chat(o,t){ osc(o,t,'sine',6300,6000,.12,.12,.002,.12,.6); osc(o,t,'triangle',6000,4500,.12,.05,.002); },
     // you fragged someone: bright two-tone confirm
-    frag(o,t){ osc(o,t,'triangle',660,660,.09,.2); osc(o,t+.07,'triangle',990,990,.22,.22); osc(o,t,'sine',165,140,.2,.15); },
+    frag(o,t){ noise(o,t,.05,.55,'bandpass',2400,1800,2.5,.001); osc(filt(o,'bandpass',3100,8),t,'sawtooth',620,600,.14,.25,.001); osc(drive(o),t,'sine',95,42,.28,.8,.001,.2,.15); },
     // match won / lost
     win(o,t){ [523,659,784,1047,1319].forEach((f,i)=>osc(o,t+i*.09,'triangle',f,f,.5-i*.04,.18)); noise(o,t+.3,.6,.07,'bandpass',4000,6000,2,.1); },
     lose(o,t){ [392,311,262,196].forEach((f,i)=>osc(o,t+i*.16,'triangle',f,f*.99,.45,.18)); osc(o,t+.5,'sine',98,60,.8,.2,.02); },
