@@ -41,6 +41,16 @@ const SFX=(()=>{
     s.connect(f); f.connect(amp(t,peak,atk,dur,o,hold)); s.start(t,Math.random()*1.5); s.stop(t+dur+.05); return s;
   }
   function drive(o){ const w=ac.createWaveShaper(); w.curve=DRIVE; w.oversample='2x'; w.connect(o); return w; }   // saturation for punch
+  // struck metal: inharmonic partials (plate-like ratios) that each ring and die at their own rate
+  function metal(o,t,f,dur,peak){
+    [[1,1],[1.47,.7],[2.09,.55],[2.56,.45],[3.39,.35],[4.17,.25],[5.43,.18]].forEach(([r,a],i)=>{
+      const fr=f*r*(1+(Math.random()-.5)*.01); osc(o,t,'sine',fr,fr,dur/(1+i*.35),peak*a,.001); });
+  }
+  // a run of tiny sharp clicks with random spacing (cracks, rattles)
+  function clicks(o,t,n,span,peak,f0,f1,q=4){
+    for(let i=0;i<n;i++){ const tt=t+span*Math.pow(i/n,1.3)+Math.random()*span/n*.6, fr=f0+(f1-f0)*Math.random();
+      noise(o,tt,.012+Math.random()*.02,peak*(1-.6*i/n)*(.6+.4*Math.random()),'bandpass',fr,fr,q,.0005); }
+  }
   function filt(o,type,freq,q=.7){ const f=ac.createBiquadFilter(); f.type=type; f.frequency.value=freq; f.Q.value=q; f.connect(o); return f; }
   // where a sound goes: your own sounds play flat, world sounds are placed in 3D. Both get a little cave reverb.
   function dest(pos,vol){
@@ -79,10 +89,14 @@ const SFX=(()=>{
     // double jump: higher and airier
     djump(o,t){ noise(o,t,.22,.32,'bandpass',700,2300,1.2,.015,white,.35); osc(o,t,'sine',130,80,.12,.3,.002); },
     // shield breaks: slightly buzzy tone falling 520->280 Hz
+    // shield breaks: sharp crack, splintering crackle, a struck-metal ring falling away
     shield(o,t){
-      const s=osc(filt(o,'lowpass',1800),t,'square',520,280,.32,.2,.005,.28,.7);
-      const v=ac.createOscillator(), vg=ac.createGain(); v.frequency.value=28; vg.gain.value=18; v.connect(vg); vg.connect(s.frequency); v.start(t); v.stop(t+.35);
-      noise(o,t,.3,.08,'bandpass',1100,700,1.5,.005,white,.6);
+      noise(o,t,.03,.7,'highpass',2500,2500,.7,.0005);                 // the crack
+      osc(drive(o),t,'sine',160,60,.12,.35,.001);                       // impact
+      clicks(o,t+.01,22,.35,.35,2500,7000,5);                           // splintering
+      metal(filt(o,'highpass',500),t,620,.7,.07);                       // metallic ring
+      metal(filt(o,'highpass',900),t+.04,1340,.45,.035);
+      noise(o,t,.4,.1,'bandpass',4500,2500,1.5,.002,white,.2);          // glassy shimmer of the pieces
     },
     // gib death: one noisy splatter with crackle and a low thump, fading out over ~1.3 s
     gib(o,t){
@@ -108,13 +122,15 @@ const SFX=(()=>{
       noise(o,t+.03,.13,.14,'bandpass',700,700,2,.003,white,.6);
     },
     // gatling pickup: double mechanical "chk-chk" (~0.5 s)
+    // gatling pickup: two heavy metal cocking clanks that ring, with an ammo belt rattling between them
     gatPick(o,t){
-      for(const dt of [.08,.33]){
-        noise(o,t+dt,.07,.5,'bandpass',2500,2500,1.4); noise(o,t+dt,.02,.25,'highpass',6000);
-        osc(o,t+dt,'sine',110,50,.1,.45,.002);
+      for(const [dt,f] of [[.06,410],[.33,530]]){
+        noise(o,t+dt,.04,.55,'bandpass',2200,2200,1.2,.0005); noise(o,t+dt,.015,.3,'highpass',6000);
+        osc(drive(o),t+dt,'sine',120,55,.09,.35,.001);
+        metal(filt(o,'highpass',300),t+dt,f,.35,.06);
       }
-      osc(filt(o,'bandpass',1500,2),t,'sawtooth',840,2130,.12,.05,.01);
-      noise(o,t,.5,.07,'bandpass',3800,3200,.8,.01,white,.8);   // mechanical rattle between the two clicks
+      clicks(o,t+.09,16,.24,.22,3000,6500,6);                           // belt links rattling
+      clicks(o,t+.36,8,.16,.14,3500,7000,6);
     },
     // chat message received: tiny high tick
     chat(o,t){ osc(o,t,'sine',6300,6000,.12,.12,.002,.12,.6); osc(o,t,'triangle',6000,4500,.12,.05,.002); },
