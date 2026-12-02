@@ -417,11 +417,99 @@ uniform vec4 uPick[3]; uniform vec3 uEdge;
 uniform vec3 uMe; uniform vec3 uBotC[${MAXB}]; uniform vec3 uBCol[${MAXR}];
 uniform vec4 uDec[${MAXD}]; uniform vec3 uDecC[${MAXD}];
 ${GLSL_WORLD}
-float bots(vec3 p){
-  float d=1e9;
-  for(int i=0;i<${MAXB};i++){ if(uBots[i].w>0.) d=min(d, length(p-uBots[i].xyz)-1.); }
-  return d;
+// ===================== BONEHELM CREATURES =====================
+// Each creature is ~30 rounded primitives hung on a 21-joint rig. The rig is posed in JS every frame
+// (procedural run/air/hover/recoil + leg & arm IK) and uploaded as a float texture: one row per creature.
+uniform highp sampler2D uChar;
+uniform vec4 uHelm[4]; uniform vec3 uHelmF[4], uHelmU[4], uHelmC[4];
+uniform vec4 uJet[${MAXB}];
+float cSmin(float a,float b,float k){float h=clamp(.5+.5*(b-a)/k,0.,1.);return mix(b,a,h)-k*h*(1.-h);}
+float cCapT(vec3 p,vec3 a,vec3 b,float ra,float rb){vec3 pa=p-a,ba=b-a;float h=clamp(dot(pa,ba)/max(dot(ba,ba),1e-6),0.,1.);return length(pa-ba*h)-mix(ra,rb,h);}
+float cEll(vec3 p,vec3 r){float k0=length(p/r),k1=length(p/(r*r));return k0*(k0-1.)/max(k1,1e-6);}
+float cRBox(vec3 p,vec3 b,float r){vec3 q=abs(p)-b+r;return length(max(q,0.))+min(max(q.x,max(q.y,q.z)),0.)-r;}
+#define CJ2(j,c) texelFetch(uChar,ivec2(j,c),0).xyz
+#define CJ(j) texelFetch(uChar,ivec2(j,ci),0).xyz
+// beast-skull helmet in head space (x right, y up, z forward). mat: 2 bone, 0 face, 3 eyes
+vec2 helmetSD(vec3 h){
+  vec3 a=vec3(abs(h.x),h.y,h.z);
+  float d=cEll(h-vec3(0,.06,-.02),vec3(.33,.3,.37));
+  d=cSmin(d,cCapT(h,vec3(0,0,.12),vec3(0,-.07,.43),.19,.115),.08);                 // snout
+  d=cSmin(d,cCapT(a,vec3(0,.13,.25),vec3(.2,.14,.2),.075,.07),.05);                // brow ridge
+  d=cSmin(d,cEll(a-vec3(.24,-.1,.12),vec3(.12,.12,.15)),.05);                     // cheek guards
+  float hr=cCapT(a,vec3(.24,.2,-.02),vec3(.37,.3,-.13),.08,.068);                // curled ram horns
+  hr=min(hr,cCapT(a,vec3(.37,.3,-.13),vec3(.45,.15,-.24),.068,.056));
+  hr=min(hr,cCapT(a,vec3(.45,.15,-.24),vec3(.42,-.02,-.17),.056,.044));
+  hr=min(hr,cCapT(a,vec3(.42,-.02,-.17),vec3(.37,-.02,-.05),.044,.03));
+  d=cSmin(d,hr,.04);
+  d=cSmin(d,cCapT(h,vec3(0,.33,.12),vec3(0,.3,-.32),.05,.025),.05);               // crest
+  d=-cSmin(-d,cEll(a-vec3(.14,.045,.34),vec3(.085,.07,.13)),.02);                 // eye sockets
+  d=max(d,-(length(a-vec3(.045,-.05,.5))-.032));                                  // nostrils
+  d=-cSmin(-d,cEll(h-vec3(0,-.31,.06),vec3(.26,.2,.31)),.03);                     // open underside
+  float face=cEll(h-vec3(0,-.1,.09),vec3(.24,.2,.3));
+  float eye=length(a-vec3(.14,.045,.285))-.05;
+  vec2 r=vec2(d,2.); if(face<r.x) r=vec2(face,0.); if(eye<r.x) r=vec2(eye,3.);
+  return r;
 }
+vec3 charLocal(vec3 p,int ci){
+  float y=texelFetch(uChar,ivec2(0,ci),0).x, c=cos(y), s=sin(y);
+  vec3 w=p-uBots[ci].xyz; return vec3(w.x*c-w.z*s, w.y, w.x*s+w.z*c);
+}
+vec3 headLocal(vec3 q,int ci){
+  vec3 hf=CJ(4), hu=CJ(20), hr=cross(hu,hf), hq=q-CJ(3);
+  return vec3(dot(hq,hr),dot(hq,hu),dot(hq,hf))/1.2;   // big chunky head: helmet is drawn at 1.2x
+}
+// mat: 0 skin, 1 armour, 2 helmet bone, 3 eyes, 4 gun, 5 thruster
+vec2 charSD(vec3 p,int ci){
+  vec3 q=charLocal(p,ci);
+  vec3 pel=CJ(1), ch=CJ(2);
+  float skin=cCapT(q,pel,ch,.31,.25);
+  skin=cSmin(skin,cEll(q-pel-vec3(0,.12,.06),vec3(.29,.31,.26)),.08);           // round belly
+  skin=cSmin(skin,cCapT(q,ch,CJ(3)-vec3(0,.12,0),.13,.11),.06);                  // neck
+  skin=cSmin(skin,cCapT(q,pel+vec3(0,-.06,-.2),CJ(17),.12,.03),.07);            // tail
+  vec3 ls=CJ(5), le=CJ(6), lh=CJ(7), rs=CJ(8), re=CJ(9), rh=CJ(10);
+  float arms=min(min(cCapT(q,ls,le,.085,.075),cCapT(q,le,lh,.075,.065)),min(cCapT(q,rs,re,.085,.075),cCapT(q,re,rh,.075,.065)));
+  arms=min(arms,min(length(q-lh)-.085,length(q-rh)-.085));
+  skin=cSmin(skin,arms,.04);
+  vec3 lhp=CJ(11), lk=CJ(12), lf=CJ(13), rhp=CJ(14), rk=CJ(15), rf=CJ(16);
+  float legs=min(min(cCapT(q,lhp,lk,.13,.1),cCapT(q,lk,lf,.1,.075)),min(cCapT(q,rhp,rk,.13,.1),cCapT(q,rk,rf,.1,.075)));
+  skin=cSmin(skin,legs,.05);
+  vec2 r=vec2(skin,0.);
+  // armour: chest plate (front half shell), shoulder pads, knee pads, boots, backpack
+  float zm=(pel.z+ch.z)*.5+.02;
+  float arm=max(cCapT(q,pel+vec3(0,.1,0),ch+vec3(0,.02,0),.345,.285), zm-q.z);
+  arm=max(arm,-(q.y-pel.y+.02));
+  arm=min(arm,cEll(q-ls-vec3(-.02,.06,0),vec3(.17,.11,.17)));
+  arm=min(arm,cEll(q-rs-vec3(.02,.06,0),vec3(.17,.11,.17)));
+  arm=min(arm,min(length(q-lk-vec3(0,.02,.07))-.085,length(q-rk-vec3(0,.02,.07))-.085));
+  arm=min(arm,min(cEll(q-lf-vec3(0,-.01,.08),vec3(.11,.08,.19)),cEll(q-rf-vec3(0,-.01,.08),vec3(.11,.08,.19))));
+  arm=min(arm,cRBox(q-ch-vec3(0,-.2,-.28),vec3(.19,.21,.09),.05));
+  if(arm<r.x) r=vec2(arm,1.);
+  vec3 nz=vec3(.1,ch.y-.44,ch.z-.3);
+  float thr=min(cCapT(q,nz,nz-vec3(0,.12,.01),.065,.055),cCapT(q,nz*vec3(-1,1,1),nz*vec3(-1,1,1)-vec3(0,.12,.01),.065,.055));
+  if(thr<r.x) r=vec2(thr,5.);
+  float gun=cCapT(q,CJ(18),CJ(19),.08,.055);
+  if(gun<r.x) r=vec2(gun,4.);
+  vec2 hm=helmetSD(headLocal(q,ci))*vec2(1.2,1); if(hm.x<r.x) r=hm;
+  return r;
+}
+vec2 helmFree(vec3 p,int k){   // a helmet knocked loose on death
+  vec3 w=p-uHelm[k].xyz, f=uHelmF[k], u=uHelmU[k], rr=cross(u,f); float s=uHelm[k].w;
+  return helmetSD(vec3(dot(w,rr),dot(w,u),dot(w,f))/s)*vec2(s,1);
+}
+// x: distance, y: which creature (0..), 20+k loose helmet k
+vec2 bots(vec3 p){
+  vec2 r=vec2(1e9,-1.);
+  for(int i=0;i<${MAXB};i++){ if(uBots[i].w<=0.) continue;
+    float bd=length(p-uBots[i].xyz)-1.5;
+    float d = bd>.25 ? bd : charSD(p,i).x;
+    if(d<r.x) r=vec2(d,float(i)); }
+  for(int k=0;k<4;k++){ if(uHelm[k].w<=0.) continue;
+    float bd=length(p-uHelm[k].xyz)-.75*uHelm[k].w;
+    float d = bd>.25 ? bd : helmFree(p,k).x;
+    if(d<r.x) r=vec2(d,20.+float(k)); }
+  return r;
+}
+vec2 botAt(vec3 p,int bi){ return bi>=20 ? helmFree(p,bi-20) : charSD(p,bi); }
 mat2 r2(float a){float c=cos(a),s=sin(a);return mat2(c,-s,s,c);}
 // ===================== PICKUPS (world space) =====================
 const vec3 PCOL[3] = vec3[3](vec3(.25,1.,.4), vec3(1.,.32,.12), vec3(1.,.3,.8));
@@ -628,14 +716,14 @@ void main(){
     }
   }
   float K = uL3.z;
-  float t=.05; int id=-1;
+  float t=.05; int id=-1, bi=-1;
   for(int i=0;i<450;i++){
     vec3 p=ro+rd*t;
-    float dw=worldL(p,t), db=bots(p); vec2 pk=picks(p);
+    float dw=worldL(p,t); vec2 bb=bots(p); float db=bb.x; vec2 pk=picks(p);
     float d=min(min(dw,db),pk.x);
     float eps=.0012*t+.002;
     // abs(): if we overshot into rock (d<0) step back out instead of stopping inside it
-    if(abs(d)<eps){ id = d==dw ? 0 : d==db ? 1 : 2+int(pk.y); break; }
+    if(abs(d)<eps){ id = d==dw ? 0 : d==db ? 1 : 2+int(pk.y); bi=int(bb.y); break; }
     t += d<0. ? d*.5 : (d==dw ? d*K : d*.9);
     if(t>650.) break;
   }
@@ -700,10 +788,33 @@ void main(){
       col = pc*(.35+.65*lamp)*.9 + pc*fr*2.5 + vec3(1)*sp*.8 + pc*.15*(.5+.5*sin(uTime*4.));
       col *= .6+.4*fall;
     } else {
-      vec3 n=vec3(0), bc=vec3(1); for(int i=0;i<${MAXB};i++) if(uBots[i].w>0.&&abs(length(p-uBots[i].xyz)-1.)<.05){ n=normalize(p-uBots[i].xyz); bc=uBotC[i]; }
-      float fr=pow(1.-max(dot(n,-rd),0.),2.);
-      col = bc*(.5+2.*fr) + mix(bc,vec3(1),.7)*pow(max(dot(n,-rd),0.),20.);
-      col *= .5+.5*fall;
+      // creature (or a loose helmet): normal from its own SDF only, then per-material shading
+      float e=.0015+t*.0004; vec2 k2=vec2(1,-1);
+      vec3 n=normalize(k2.xyy*botAt(p+k2.xyy*e,bi).x+k2.yyx*botAt(p+k2.yyx*e,bi).x+k2.yxy*botAt(p+k2.yxy*e,bi).x+k2.xxx*botAt(p+k2.xxx*e,bi).x);
+      float mat=botAt(p,bi).y;
+      vec3 pc = bi>=20 ? uHelmC[bi-20] : uBotC[bi];
+      vec4 c0 = bi>=20 ? vec4(0) : texelFetch(uChar,ivec2(0,bi),0);   // yaw, jet, fire glow, -
+      float lamp=max(dot(n,-rd),0.), fr=pow(1.-lamp,3.);
+      float spec=pow(max(dot(reflect(rd,n),-rd),0.),28.);
+      vec3 alb=vec3(.2,.17,.15), emit=vec3(0); float ks=.08;
+      if(mat>.5 && mat<1.5){ alb=vec3(.15,.16,.19); ks=.9; }
+      else if(mat>1.5 && mat<2.5){
+        vec3 h;
+        if(bi>=20){ int k=bi-20; vec3 w=p-uHelm[k].xyz; h=vec3(dot(w,cross(uHelmU[k],uHelmF[k])),dot(w,uHelmU[k]),dot(w,uHelmF[k]))/uHelm[k].w; }
+        else h=headLocal(charLocal(p,bi),bi);
+        float crack=smoothstep(0.,.07,abs(sin(h.x*23.+sin(h.z*17.)*1.5)*sin(h.y*19.+h.z*7.)));
+        alb=mix(vec3(.93,.89,.8),pc*pc*.9+pc*.1,.8)*(.72+.28*crack)*(.65+.35*smoothstep(-.22,.12,h.y));
+        alb*=1.-.3*smoothstep(.035,0.,abs(h.y-.2+h.z*.15))*step(0.,h.z);   // darker band over the brow
+        ks=.45;
+      }
+      else if(mat>2.5 && mat<3.5){ alb=vec3(0); emit=mix(pc,vec3(1),.55)*3.2; }
+      else if(mat>3.5 && mat<4.5){
+        alb=vec3(.11,.11,.13); ks=.9;
+        vec3 q=charLocal(p,bi), ga=CJ2(18,bi), gb=CJ2(19,bi); float u=dot(q-ga,gb-ga)/max(dot(gb-ga,gb-ga),1e-5);
+        emit=pc*(.7+2.5*c0.z)*smoothstep(.4,.95,sin(u*40.))*step(.2,u)*step(u,.92);
+      }
+      else if(mat>4.5){ alb=vec3(.2,.2,.23); ks=.6; emit=pc*c0.y*2.5*smoothstep(.4,.9,-n.y); }
+      col = alb*(lamp*1.25*fall*uLamp + (.5+.5*n.y)*uFog*5.5 + .04) + ks*spec*fall*uLamp*.7 + pc*fr*.5 + emit;
     }
     col = mix(col, FOG, 1.-exp(-t*.0035));
   }
@@ -711,6 +822,11 @@ void main(){
   for(int i=0;i<3;i++){ if(uPick[i].w<=0.) continue;
     vec3 c=uPick[i].xyz-ro; float tc=dot(c,rd);
     if(tc>0. && tc<t+1.){ float dd=length(c-rd*tc); col += PCOL[i]*(exp(-dd*1.6)*.22+exp(-dd*.4)*.03)*(.8+.2*sin(uTime*4.)); } }
+  // thruster flames on hovering / jetting creatures
+  for(int i=0;i<${MAXB};i++){ if(uJet[i].w<=0.) continue;
+    vec3 c=uJet[i].xyz-ro; float tc=dot(c,rd);
+    if(tc>0. && tc<t+.4){ float dd=length(c-rd*tc);
+      col += mix(uBotC[i],vec3(1),.35)*uJet[i].w*(exp(-dd*dd*60.)*1.6+exp(-dd*4.)*.12)*(.85+.15*sin(uTime*70.+float(i)*3.)); } }
   // rail beams: hot core + expanding spiral + soft halo + impact flare.
   // Full strength for BEAM_HOLD seconds, then fade over BEAM_FADE.
   for(int i=0;i<${MAXR};i++){
@@ -753,7 +869,133 @@ gl.linkProgram(prog);gl.useProgram(prog);
 const vb=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,vb);
 gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
 const loc=gl.getAttribLocation(prog,'p');gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
-const U={};for(const n of['uRes','uTime','uHurt','uCam','uRot','uVar','uBots','uBA','uBB','uCharge','uRecoil','uGun','uBob','uGat','uPick','uEdge','uL0','uL1','uL2','uL3','uBase','uBand','uFog','uLamp','uBr0','uBr1','uPil','uMe','uBotC','uBCol','uDec','uDecC'])U[n]=gl.getUniformLocation(prog,n);
+const U={};for(const n of['uRes','uTime','uHurt','uCam','uRot','uVar','uBots','uBA','uBB','uCharge','uRecoil','uGun','uBob','uGat','uPick','uEdge','uL0','uL1','uL2','uL3','uBase','uBand','uFog','uLamp','uBr0','uBr1','uPil','uMe','uBotC','uBCol','uDec','uDecC','uChar','uHelm','uHelmF','uHelmU','uHelmC','uJet'])U[n]=gl.getUniformLocation(prog,n);
+// ---------- creature rig: procedural skeletal animation ----------
+// Joints are posed in each creature's local frame (x right, y up, z forward, origin at its body centre)
+// and uploaded as one texture row per creature. Layout (texel index):
+//  0 (bodyYaw, jet, fireGlow, -)  1 pelvis  2 chest  3 head  4 headFwd  20 headUp
+//  5-7 L shoulder/elbow/hand   8-10 R shoulder/elbow/hand   11-13 L hip/knee/foot   14-16 R hip/knee/foot
+//  17 tail tip   18-19 gun back/front
+const CHAR_W=21, charBuf=new Float32Array(CHAR_W*MAXB*4), jetBuf=new Float32Array(MAXB*4);
+const charTex=gl.createTexture();
+gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,charTex);
+gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,CHAR_W,MAXB,0,gl.RGBA,gl.FLOAT,null);
+for(const [k,v] of [[gl.TEXTURE_MIN_FILTER,gl.NEAREST],[gl.TEXTURE_MAG_FILTER,gl.NEAREST],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D,k,v);
+const vadd=(a,b)=>[a[0]+b[0],a[1]+b[1],a[2]+b[2]], vsc=(a,s)=>[a[0]*s,a[1]*s,a[2]*s], vdot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+const vcross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+const vmix=(a,b,t)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t];
+const wrapA=a=>Math.atan2(Math.sin(a),Math.cos(a));
+const approach=(cur,tgt,rate,dt)=>cur+(tgt-cur)*Math.min(1,rate*dt);
+// two-bone IK: returns [mid joint, end joint], bending toward `pole`
+function ik2(root,target,l1,l2,pole){
+  const d=sub(target,root), L0=len(d)||1e-4, dn=vsc(d,1/L0), L=Math.min(L0,l1+l2-1e-3);
+  const a=(l1*l1-l2*l2+L*L)/(2*L), h=Math.sqrt(Math.max(0,l1*l1-a*a));
+  const pd=norm(sub(pole,vsc(dn,vdot(pole,dn))));
+  return [vadd(root,vadd(vsc(dn,a),vsc(pd,h))), vadd(root,vsc(dn,L))];
+}
+function animChar(e,dt,T){
+  const A=e.anim||(e.anim={yaw:e.aimYaw||0,phase:0,run:0,air:0,jet:0,acc:0,vy:0,hy:0,hp:0,alive:e.alive,gd:1,fireT:-9});
+  if(A.alive && !e.alive) popHelmet(e);
+  A.alive=e.alive; if(!e.alive) return null;
+  const vel=e.vel||[0,0,0], hv=Math.hypot(vel[0],vel[2]);
+  // where it's looking: you (end camera), networked aim for humans, target/heading for drones
+  let ay=e===P?P.yaw:e.aimYaw, ap=e===P?P.pitch:(e.aimPitch||0);
+  if(ay===undefined) ay = hv>1 ? Math.atan2(vel[0],vel[2]) : A.yaw;
+  // body turns toward the aim, a bit behind the head
+  const off=wrapA(ay-A.yaw); A.yaw=wrapA(A.yaw+off*Math.min(1,dt*(Math.abs(off)>.9?10:5)));
+  A.hy=approach(A.hy,Math.max(-.9,Math.min(.9,wrapA(ay-A.yaw))),14,dt); A.hp=approach(A.hp,Math.max(-.8,Math.min(.8,ap)),14,dt);
+  // feet: probe the floor (a few times a second is plenty)
+  A.gT=(A.gT||0)-dt; if(A.gT<=0){ A.gT=.08; A.gd=traceWorld(e.pos,[0,-1,0],2.4); }
+  const grounded=A.gd<1.25 && Math.abs(vel[1])<4;
+  // jetting/hovering: drones always hover; humans when they climb while airborne
+  A.acc=approach(A.acc,(vel[1]-A.vy)/Math.max(dt,1e-3),6,dt); A.vy=vel[1];
+  const jetT = !grounded && (!e.human && e!==P ? 1 : (A.acc>1 && vel[1]>-1 ? 1 : 0));
+  A.run=approach(A.run,grounded?Math.min(1,hv/9):0,8,dt);
+  A.air=approach(A.air,grounded?0:1,8,dt); A.jet=approach(A.jet,jetT,6,dt);
+  A.phase+=hv*dt*(2*PI/2.3)*(grounded?1:.25);
+  const cy=cos(A.yaw), sy=sin(A.yaw), fw=vel[0]*sy+vel[2]*cy, sd=vel[0]*cy-vel[2]*sy;
+  const md=hv>.5?[sd/hv,fw/hv]:[0,1], sp=Math.min(1,hv/8);
+  const fire=Math.exp(-(T-(e.fireT||-9))*9);
+  // stand the feet on the floor when grounded
+  const lift=grounded?Math.max(-.15,Math.min(.3,.95-A.gd)):0;
+  const bob=-Math.abs(cos(A.phase))*.08*A.run*sp + sin(T*2.1+e.pos[0])*.012;
+  const pel=[ -sd*.004, -.32+bob+lift, 0 ];
+  const leanF=Math.max(-.12,Math.min(.22,fw*.018))*(1-A.air*.5) - fire*.06 - A.air*.04;
+  const leanS=Math.max(-.12,Math.min(.12,sd*.01));
+  const chest=[pel[0]+leanS, pel[1]+.6, pel[2]+leanF];
+  // head looks along the aim
+  const hf=[sin(A.hy)*cos(A.hp), sin(A.hp), cos(A.hy)*cos(A.hp)], hr=norm([hf[2],0,-hf[0]]), hu=vcross(hf,hr);
+  const head=vadd(chest,[0,.33+bob*.3,.05+leanF*.4]);
+  // legs: stride along the movement direction, lift on the back-swing; tuck in the air; dangle when hovering
+  const J=[];
+  const legs=[-1,1].map(s=>{
+    const ph=A.phase+(s>0?PI:0), sw=sin(ph)*.36*sp, up=Math.max(0,-cos(ph))*.26*sp;
+    const runF=[s*.19+md[0]*sw, -.95+lift+up, md[1]*sw];
+    const vyk=Math.max(0,Math.min(1,-vel[1]/8));
+    const airF=vmix([s*.2,-.6,.2],[s*.21,-.86,.06],vyk);
+    const hovF=[s*.17,-.86,-.16+sin(T*3+s)*.03];
+    const foot=vmix(vmix(runF,airF,A.air),hovF,A.jet*A.air);
+    const hip=[pel[0]+s*.17,pel[1],pel[2]];
+    const [knee,ft]=ik2(hip,foot,.34,.34,[s*.15,0,1]);
+    return [hip,knee,ft];
+  });
+  // arms hold the rail rifle along the aim; recoil kicks it back
+  const aim=hf, grip=vadd(chest,[.13,-.2+hf[1]*.1,.2]), kick=vsc(aim,-.17*fire);
+  const gunA=vadd(vadd(grip,vsc(aim,-.24)),kick), gunB=vadd(vadd(grip,vsc(aim,.62)),kick);
+  const rHand=vadd(grip,kick), lHand=vadd(vadd(grip,vsc(aim,.27)),vadd(kick,[-.05,-.02,0]));
+  const arms=[-1,1].map(s=>{
+    const sh=vadd(chest,[s*.3,-.06,0]); const hand=s>0?rHand:lHand;
+    const [el,ha]=ik2(sh,hand,.3,.3,[s*.9,-1,-.3]);
+    return [sh,el,ha];
+  });
+  const tail=[pel[0]+sin(A.phase)*.12*A.run-sd*.012, pel[1]-.28-A.air*.06+sin(T*2.3)*.02, pel[2]-.62-fw*.006];
+  J[0]=[A.yaw,A.jet*A.air,fire]; J[1]=pel; J[2]=chest; J[3]=head; J[4]=hf; J[20]=hu;
+  [J[5],J[6],J[7]]=arms[0]; [J[8],J[9],J[10]]=arms[1]; [J[11],J[12],J[13]]=legs[0]; [J[14],J[15],J[16]]=legs[1];
+  J[17]=tail; J[18]=gunA; J[19]=gunB;
+  // keep the pose for a death helmet pop, and the thruster position for the flame glow
+  A.headW=toWorld(e,A.yaw,head); A.hf=rotY(hf,A.yaw); A.hu=rotY(hu,A.yaw);
+  A.jetW=toWorld(e,A.yaw,[0,chest[1]-.63,chest[2]-.31]);
+  return J;
+}
+const rotY=(v,y)=>[v[0]*cos(y)+v[2]*sin(y), v[1], -v[0]*sin(y)+v[2]*cos(y)];
+const toWorld=(e,y,l)=>vadd(e.pos,rotY(l,y));
+// ---------- loose helmets: knocked off on death, tumble and bounce, then shrink away ----------
+const helmets=[];
+function popHelmet(e){
+  const A=e.anim; if(!A||!A.headW) return;
+  helmets.push({p:A.headW.slice(), v:[(e.vel||[0,0,0])[0]*.4+(random()-.5)*5, 7+random()*4, (e.vel||[0,0,0])[2]*.4+(random()-.5)*5],
+    f:A.hf.slice(), u:A.hu.slice(), w:[(random()-.5)*14,(random()-.5)*8,(random()-.5)*14], col:(e.color||[1,1,1]).slice(), t:0});
+  if(helmets.length>4) helmets.shift();
+}
+function rotAxis(v,ax,a){ const c=cos(a), s=sin(a), d=vdot(ax,v), cr=vcross(ax,v); return [v[0]*c+cr[0]*s+ax[0]*d*(1-c), v[1]*c+cr[1]*s+ax[1]*d*(1-c), v[2]*c+cr[2]*s+ax[2]*d*(1-c)]; }
+function updateHelmets(dt){
+  for(const h of helmets){
+    h.t+=dt; h.v[1]-=GRAVITY*dt;
+    for(let i=0;i<3;i++) h.p[i]+=h.v[i]*dt;
+    const d=world(...h.p);
+    if(d<.32){ const n=grad(...h.p), vn=vdot(h.v,n);
+      if(vn<0){ for(let i=0;i<3;i++) h.v[i]=(h.v[i]-2*vn*n[i])*.45; h.w=vsc(h.w,.6); }
+      for(let i=0;i<3;i++) h.p[i]+=n[i]*(.32-d); }
+    const wl=len(h.w); if(wl>1e-3){ const ax=vsc(h.w,1/wl); h.f=norm(rotAxis(h.f,ax,wl*dt)); h.u=norm(rotAxis(h.u,ax,wl*dt)); }
+  }
+  while(helmets.length && helmets[0].t>6) helmets.shift();
+}
+function uploadChars(chars,dt,T){
+  charBuf.fill(0); jetBuf.fill(0);
+  chars.forEach((e,i)=>{
+    if(i>=MAXB) return;
+    const J=animChar(e,dt,T); if(!J) return;
+    for(let j=0;j<CHAR_W;j++){ const v=J[j]; if(v) charBuf.set([v[0],v[1],v[2]||0,0],(i*CHAR_W+j)*4); }
+    if(J[0][1]>.05) jetBuf.set([...e.anim.jetW,J[0][1]],i*4);
+  });
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,charTex);
+  gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,CHAR_W,MAXB,gl.RGBA,gl.FLOAT,charBuf);
+  gl.uniform1i(U.uChar,0); gl.uniform4fv(U.uJet,jetBuf);
+  const hb=new Float32Array(16), hf=new Float32Array(12), hu=new Float32Array(12), hc=new Float32Array(12);
+  helmets.forEach((h,k)=>{ hb.set([...h.p, 1.2*(h.t<4.5?1:Math.max(0,1-(h.t-4.5)/1.5))],k*4); hf.set(h.f,k*3); hu.set(h.u,k*3); hc.set(h.col,k*3); });
+  gl.uniform4fv(U.uHelm,hb); gl.uniform3fv(U.uHelmF,hf); gl.uniform3fv(U.uHelmU,hu); gl.uniform3fv(U.uHelmC,hc);
+}
+
 
 // ---------- particle pass: additive glowing points, depth-tested against the raymarched scene ----------
 const PVS=`#version 300 es
@@ -839,7 +1081,8 @@ const keys={}; let mouseDown=false, locked=false;
 function eye(){return P.pos;}
 function fwd(){return [sin(P.yaw)*cos(P.pitch), sin(P.pitch), cos(P.yaw)*cos(P.pitch)];}
 // kind: 0 = player (blue), 1 = enemy (red), 2 = player gatling (pink)
-function addBeam(a,b,kind,col){beams.push({a:a.slice(),b:b.slice(),age:0,kind,col}); if(beams.length>MAXR) beams.shift();}
+function addBeam(a,b,kind,col){beams.push({a:a.slice(),b:b.slice(),age:0,kind,col}); if(beams.length>MAXR) beams.shift();
+  for(const e of [P,...bots]) if(e.pos && len(sub(e.pos,a))<2.6) e.fireT=performance.now()/1000; }   // recoil animation
 // ---------- player colours ----------
 const COLORS=['#3fa9ff','#ff3b3b','#3bff6a','#ffd23b','#c03bff','#ff8a1f','#1fffe0','#ff4fd8','#9dff1f','#ffffff','#7a5cff','#ff7f7f'];
 const PINK=[1,.25,.75];
@@ -1099,6 +1342,9 @@ function updateBot(b,dt){
   const tgt=b.target, toP=tgt?sub(tgt.pos,b.pos):[0,0,1], dist=len(toP);
   const sees=!!tgt;
   b.see = sees ? b.see+dt : 0;
+  // where the creature looks: at its target, otherwise where it's flying
+  if(sees){ const dd=norm(toP); b.aimYaw=Math.atan2(dd[0],dd[2]); b.aimPitch=Math.asin(Math.max(-1,Math.min(1,dd[1]))); }
+  else if(Math.hypot(b.vel[0],b.vel[2])>1){ b.aimYaw=Math.atan2(b.vel[0],b.vel[2]); b.aimPitch=0; }
   let desired;
   if(sees){
     const dir=norm(toP);
@@ -1335,10 +1581,11 @@ const net={
     this.sendT-=dt; if(this.sendT>0) return; this.sendT=.05;           // 20 Hz
     const r3=v=>v.map(x=>Math.round(x*100)/100);
     if(this.mode==='host'){
-      const ents=[P,...bots].map(e=>[e.id,...r3(e.pos),...r3(e.vel||[0,0,0]),e.alive?1:0]);
+      const r2=x=>Math.round((x||0)*100)/100;
+      const ents=[P,...bots].map(e=>[e.id,...r3(e.pos),...r3(e.vel||[0,0,0]),e.alive?1:0,r2(e===P?P.yaw:e.aimYaw),r2(e===P?P.pitch:e.aimPitch)]);
       const pk=picks.map(p=>[p.active?1:0,...(p.base?r3(p.base):[0,0,0]),p.phase]);
       this.bcast({t:'snap',e:ents,pk,st:match.state});
-    } else this.toHost({t:'st',p:r3(P.pos),v:r3(P.vel),a:P.alive?1:0});
+    } else this.toHost({t:'st',p:r3(P.pos),v:r3(P.vel),a:P.alive?1:0,y:Math.round(P.yaw*100)/100,pi:Math.round(P.pitch*100)/100});
   },
   // ---- hosting ----
   host(){
@@ -1377,7 +1624,7 @@ const net={
     }
     if(!h) return;
     if(m.t==='st'){
-      h.tgt=m.p; h.vel=m.v;
+      h.tgt=m.p; h.vel=m.v; if(typeof m.y==='number'){ h.aimYaw=m.y; h.aimPitch=m.pi; }
       if(m.a && !h.alive && performance.now()>h.deadUntil){ h.alive=true; h.pos=m.p.slice(); }
       return;
     }
@@ -1455,7 +1702,7 @@ const net={
       case 'roster': this.applyRoster(m.list); break;
       case 'snap':
         for(const e of m.e){ if(e[0]===P.id) continue; const b=bots.find(x=>x.id===e[0]); if(!b) continue;
-          b.tgt=[e[1],e[2],e[3]]; b.vel=[e[4],e[5],e[6]];
+          b.tgt=[e[1],e[2],e[3]]; b.vel=[e[4],e[5],e[6]]; if(e.length>9){ b.aimYaw=e[8]; b.aimPitch=e[9]; }
           if(e[7] && !b.alive){ b.alive=true; b.pos=b.tgt.slice(); } b.alive=!!e[7]; }
         m.pk.forEach((q,i)=>{ picks[i].active=!!q[0]; picks[i].base=[q[1],q[2],q[3]]; picks[i].phase=q[4]; });
         break;
@@ -1615,14 +1862,17 @@ function frame(now){
   if(P.ground) bobPhase+=hs*dt*.55;
   const bobAmt=P.ground?Math.min(hs/12,1):0;
   gl.uniform2f(U.uBob, Math.sin(bobPhase)*.012*bobAmt, -Math.abs(Math.cos(bobPhase))*.01*bobAmt + Math.max(-.03,Math.min(.03,-P.vel[1]*.002)));
+  // creatures: everyone else, plus you on the end-of-match camera
+  const chars=(ending?bots.concat([P]):bots).slice(0,MAXB);
   botBuf.fill(0);
-  bots.forEach((b,i)=>{botBuf.set([b.pos[0],b.pos[1],b.pos[2],b.alive?1:0],i*4);});
+  chars.forEach((b,i)=>{botBuf.set([b.pos[0],b.pos[1],b.pos[2],b.alive?1:0],i*4);});
+  updateHelmets(dt); uploadChars(chars,dt,T);
   gl.uniform4fv(U.uBots,botBuf);
   baBuf.fill(-1); bbBuf.fill(0);
   beams.forEach((b,i)=>{baBuf.set([...b.a,b.age],i*4); bbBuf.set([...b.b,b.kind],i*4);});
   gl.uniform4fv(U.uBA,baBuf); gl.uniform4fv(U.uBB,bbBuf);
   const bcBuf=new Float32Array(MAXR*3); beams.forEach((b,i)=>bcBuf.set(b.col,i*3)); gl.uniform3fv(U.uBCol,bcBuf);
-  const btc=new Float32Array(MAXB*3); bots.forEach((b,i)=>btc.set(b.color||[1,.2,.1],i*3)); gl.uniform3fv(U.uBotC,btc);
+  const btc=new Float32Array(MAXB*3); chars.forEach((b,i)=>btc.set(b.color||[1,.2,.1],i*3)); gl.uniform3fv(U.uBotC,btc);
   gl.uniform3fv(U.uMe,P.color);
   const dBuf=new Float32Array(MAXD*4).fill(-1), dcBuf=new Float32Array(MAXD*3);
   decals.forEach((d,i)=>{ dBuf.set([...d.p,d.age],i*4); dcBuf.set(d.col,i*3); });
