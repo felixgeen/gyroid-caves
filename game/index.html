@@ -39,7 +39,7 @@
   #intro{position:absolute;left:0;right:0;top:18%;text-align:center;font-size:30px;letter-spacing:4px;text-shadow:0 0 12px #000;transition:opacity .5s}
   #intro small{display:block;font-size:15px;letter-spacing:2px;opacity:.8;margin-top:6px}
   .plabel{position:absolute;transform:translate(-50%,-100%);font-size:12px;font-weight:bold;letter-spacing:2px;white-space:nowrap;text-shadow:0 0 6px #000,0 0 2px #000}
-  #start.paused h1::after{content:' — PAUSED';font-size:.4em;letter-spacing:4px;opacity:.7}
+  #start.paused h1::after{content:' — MENU';font-size:.4em;letter-spacing:4px;opacity:.7}
   #start.paused #droneRow{order:-1;padding:8px 14px;border:1px solid #ffd54a;background:rgba(40,30,0,.5)}
   #start{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;background:rgba(0,0,0,.6);text-align:center}
   #start h1{font-size:54px;letter-spacing:12px;margin:0;color:#aff;text-shadow:0 0 20px #0aa}
@@ -106,7 +106,7 @@
     <button id="playBtn">PLAY OFFLINE</button>
   </div>
   <p>
-  WASD move · SPACE jump · MOUSE aim · LMB rail (knocks you back — rail-jump!) · Y chat · hold V talk · TAB/ESC menu<br>
+  WASD move · SPACE jump · MOUSE aim · LMB rail (knocks you back — rail-jump!) · Y chat · hold V talk · TAB scores · ESC menu<br>
   DEATHMATCH — first to 50 frags · N skip to next cave · 1-4 rock type · [ ] render scale · ESC release mouse<br>pickups: <span style='color:#5f8'>SHIELD</span> survive one hit · <span style='color:#f64'>JETPACK</span> hold SPACE to fly · <span style='color:#f6c'>GATLING</span> hold LMB, 5 rails/s</p>
 </div>
 
@@ -893,7 +893,7 @@ function newBot(i){
 //  Pickups: one of each type max; respawn 10s after being taken, somewhere new
 // ============================================================================
 const PICK_TYPES=[{name:'SHIELD',css:'#5f8'},{name:'JETPACK',css:'#f64'},{name:'GATLING GUN',css:'#f6c'}];
-const JET_FUEL=20, GAT_ROUNDS=50, GAT_COOL=.2, PICK_RESPAWN=10;
+const JET_FUEL=20, GAT_ROUNDS=50, GAT_COOL=.1, PICK_RESPAWN=10;
 let picks=PICK_TYPES.map((t,i)=>({type:i,active:false,timer:0,base:null,phase:random()*6.28}));
 function placePick(pk){
   for(let k=0;k<80;k++){
@@ -1181,7 +1181,7 @@ let played=false;   // once you've been in the game, the start screen doubles as
 document.addEventListener('pointerlockchange',()=>{
   locked=document.pointerLockElement===cv; startEl.style.display=locked?'none':'flex';
   if(locked) played=true;
-  else { voice.talk(false); mouseDown=false; for(const k in keys) keys[k]=false;
+  else { voice.talk(false); mouseDown=false;
     if(played){ document.getElementById('playBtn').textContent='RESUME'; startEl.classList.add('paused'); } }
 });
 document.addEventListener('mousemove',e=>{ if(!locked) return;
@@ -1189,7 +1189,7 @@ document.addEventListener('mousemove',e=>{ if(!locked) return;
 document.addEventListener('mousedown',e=>{ if(locked&&e.button===0&&!chatEl.classList.contains('open')) mouseDown=true; });
 document.addEventListener('mouseup',e=>{ if(e.button===0) mouseDown=false; });
 addEventListener('keydown',e=>{
-  if(e.code==='Tab'){ e.preventDefault(); if(locked) document.exitPointerLock(); else if(played) cv.requestPointerLock(); return; }
+  if(e.code==='Tab'){ e.preventDefault(); tabHeld=true; return; }
   if(e.target&&e.target.tagName==='INPUT') return;     // typing your name isn't gameplay
   if(e.code==='KeyY' && locked && !e.repeat){ e.preventDefault(); openChat(); return; }
   if(e.code==='KeyV' && !e.repeat) voice.talk(true);
@@ -1203,8 +1203,10 @@ addEventListener('keydown',e=>{
   if(e.code==='BracketLeft'){ renderScale=Math.max(.3,renderScale-.1); resize(); }
   if(e.code==='BracketRight'){ renderScale=Math.min(1.5,renderScale+.1); resize(); }
 });
-addEventListener('keyup',e=>{ keys[e.code]=false; if(e.code==='KeyV') voice.talk(false); });
-addEventListener('blur',()=>voice.talk(false));
+let tabHeld=false;
+addEventListener('keyup',e=>{ keys[e.code]=false; if(e.code==='Space'&&e.target&&e.target.tagName==='BUTTON') e.preventDefault();   // jumping with the menu open mustn't press a focused button
+ if(e.code==='Tab') tabHeld=false; if(e.code==='KeyV') voice.talk(false); });
+addEventListener('blur',()=>{ voice.talk(false); tabHeld=false; for(const k in keys) keys[k]=false; });
 
 // ============================================================================
 //  NETWORK (PeerJS / WebRTC). The host's browser is the authority:
@@ -1552,10 +1554,10 @@ function frame(now){
   const dt=Math.min(.05,(now-last)/1000); last=now;
   fpsT+=dt; fpsN++; if(fpsT>.5){fps=Math.round(fpsN/fpsT);fpsT=0;fpsN=0;}
   const T=now/1000;
-  // offline: everything pauses with the mouse released. online: the world keeps running.
-  const simWorld = net.mode==='off' ? locked : true;
+  // the world only waits on the very first start screen; after that the ESC menu never pauses anything
+  const simWorld = net.mode!=='off' || played;
   if(match.state==='play'){
-    if(locked) updatePlayer(dt);
+    if(locked || (played && !chatEl.classList.contains('open'))) updatePlayer(dt);
     else if(net.mode!=='off' && !P.alive) updatePlayer(dt);       // still respawn while tabbed out
     if(simWorld){
       for(const b of bots){ if(b.human || net.mode==='client') smoothProxy(b,dt); else updateBot(b,dt); }
@@ -1574,7 +1576,7 @@ function frame(now){
   const camYaw=ending?match.camYaw+(END_TIME-match.endT)*.22:P.yaw;
   const camPitch=ending?sin((END_TIME-match.endT)*.5)*.12:P.pitch;
   // gatling rails fade ~2.5x faster so 5 shots/s doesn't white out the screen
-  for(const bm of beams) bm.age+=dt*(bm.kind===2?2.5:1);
+  for(const bm of beams) bm.age+=dt*(bm.kind===2?4:1);
   for(const d of decals) d.age+=dt; decals=decals.filter(d=>d.age<DEC_LIFE);
   updateParts(dt);
   beams=beams.filter(b=>b.age<BEAM_HOLD+BEAM_FADE);
@@ -1701,7 +1703,15 @@ function frame(now){
       <div class="sub">cave ${match.level} · ${LV.pal.name} ${LV.shapeName}</div>
       <table>${rows.map((e,i)=>`<tr class="${e===match.winner?'win':''} ${e===P?'me':''}"><td>${i+1}.</td><td><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${e.hex};margin-right:8px;box-shadow:0 0 6px ${e.hex}"></span>${e===match.winner?'★ ':''}${esc(e.name)}${e===P?' (you)':''}</td><td class="n">${e.frags}</td></tr>`).join('')}</table>
       <div class="cd">next cave in ${Math.max(0,Math.ceil(match.endT))}</div>`;
+  } else if(tabHeld){
+    const rows=[P,...bots].slice().sort((a,b)=>b.frags-a.frags||a.deaths-b.deaths);
+    elBoard.style.display='block';
+    elBoard.innerHTML=`<h2>SCOREBOARD</h2>
+      <div class="sub">cave ${match.level} · ${LV.pal.name} ${LV.shapeName} · first to ${FRAG_LIMIT}${net.mode!=='off'?' · lobby '+net.code:''}</div>
+      <table><tr style="opacity:.6;font-size:12px"><td></td><td>PLAYER</td><td class="n">FRAGS</td><td class="n">DEATHS</td></tr>${rows.map((e,i)=>`<tr class="${e===P?'me':''}"><td>${i+1}.</td><td><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${e.hex};margin-right:8px;box-shadow:0 0 6px ${e.hex}"></span>${esc(e.name)}${e===P?' (you)':''}${e.human&&e!==P?' ●':''}</td><td class="n">${e.frags||0}</td><td class="n">${e.deaths||0}</td></tr>`).join('')}</table>`;
   } else elBoard.style.display='none';
+  // chat sits just above the power-up readout in the bottom-left
+  chatEl.style.bottom=(16+(elPw.offsetHeight?elPw.offsetHeight+10:0))+'px';
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
