@@ -113,12 +113,30 @@ const SFX=(()=>{
       f.frequency.setValueAtTime(7000,t); f.frequency.exponentialRampToValueAtTime(2600,t+1.3); s.connect(f); f.connect(crack); s.start(t,Math.random()); s.stop(t+1.55);
     },
     die(o,t){ R.gib(o,t); },
-    // shield pickup: rising shimmer sweep with sparkly chirps (~0.75 s)
+    // shield pickup: armour plates — two bright metal "CHING"s with a scrape of plate on plate between/after
     shieldPick(o,t){
-      osc(o,t,'sine',60,45,.12,.12,.003);
-      noise(o,t,.32,.3,'bandpass',300,3500,1.2,.1,white,.7);
-      noise(o,t+.25,.55,.3,'bandpass',2600,2400,2.5,.02,white,.6);
-      for(let i=0;i<9;i++){ const f=1300+Math.random()*2100; osc(o,t+.12+i*.07,'sine',f,f*1.15,.1,.14,.005); }
+      for(const [dt,f,pk] of [[0,1850,.13],[.2,2350,.15]]){
+        noise(o,t+dt,.012,.6,'highpass',4000,4000,.7,.0005);           // strike
+        metal(filt(o,'highpass',1200),t+dt,f,.9,pk);                    // ring
+        metal(filt(o,'highpass',600),t+dt,f*.52,.5,pk*.5);
+        osc(drive(o),t+dt,'sine',150,70,.07,.2,.001);                   // weight of the plate
+      }
+      // scrape: band-passed noise whose centre judders quickly (metal dragging over metal)
+      for(const [dt,dur] of [[.07,.12],[.27,.32]]){
+        const s=ac.createBufferSource(); s.buffer=white; s.loop=true;
+        const f=ac.createBiquadFilter(); f.type='bandpass'; f.Q.value=6; f.frequency.value=3200;
+        const j=ac.createOscillator(); j.type='sawtooth'; j.frequency.setValueAtTime(55,t+dt); j.frequency.linearRampToValueAtTime(30,t+dt+dur);
+        const jg=ac.createGain(); jg.gain.value=1400; j.connect(jg); jg.connect(f.frequency);
+        s.connect(f); f.connect(amp(t+dt,.22,.02,dur,o,.6)); s.start(t+dt,Math.random()); s.stop(t+dt+dur+.05); j.start(t+dt); j.stop(t+dt+dur+.05);
+      }
+    },
+    // a pickup gets shot: boom, blast, crackle and a clang of the casing
+    pkBoom(o,t){
+      osc(drive(o),t,'sine',120,32,.45,.8,.001,.3,.1);
+      noise(o,t,.03,.7,'highpass',2000,2000,.7,.0005);
+      noise(o,t,.5,.45,'lowpass',4000,500,.7,.002,brown,.15);
+      clicks(o,t+.03,18,.45,.25,2000,6000,4);
+      metal(filt(o,'highpass',400),t+.01,520,.6,.06);
     },
     // jetpack pickup: short blip, 1440 then 690 Hz, with a puff of noise (~0.15 s)
     jetPick(o,t){

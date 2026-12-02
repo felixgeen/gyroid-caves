@@ -419,6 +419,7 @@ uniform vec4 uBots[${MAXB}];
 uniform vec4 uBA[${MAXR}]; uniform vec4 uBB[${MAXR}];
 uniform float uCharge, uRecoil, uGun, uGat; uniform vec2 uBob;
 uniform vec4 uPick[3]; uniform vec3 uEdge;
+uniform vec4 uDeb[3]; uniform vec3 uDebF[3], uDebU[3];   // shot-down pickups tumbling as charred debris (w = scale, 0 = none)
 uniform vec3 uMe; uniform vec3 uBotC[${MAXB}]; uniform vec3 uBCol[${MAXR}];
 uniform vec4 uDec[${MAXD}]; uniform vec3 uDecC[${MAXD}];
 uniform ivec4 uN;   // live counts: decals, beams, creatures, loose helmets (arrays are packed from 0)
@@ -556,6 +557,14 @@ vec2 picks(vec3 p){
       d = i==0 ? pkShield(l) : i==1 ? pkJet(l) : pkBelt(l);
     }
     if(d<r.x) r=vec2(d,float(i));
+  }
+  for(int i=0;i<3;i++){
+    float sc=uDeb[i].w; if(sc<=0.) continue;
+    vec3 w=p-uDeb[i].xyz; float bd=length(w)-1.1*sc, d;
+    if(bd>.3) d=bd;
+    else { vec3 f=uDebF[i], u=uDebU[i], rr=cross(u,f); vec3 l=vec3(dot(w,rr),dot(w,u),dot(w,f))/sc;
+      d=(i==0 ? pkShield(l) : i==1 ? pkJet(l) : pkBelt(l))*sc; }
+    if(d<r.x) r=vec2(d,3.+float(i));
   }
   return r;
 }
@@ -758,6 +767,10 @@ void main(){
         col += dc*(exp(-dd*dd*2.5)*(1.1+2.5*flash) + exp(-dd*1.3)*.3*(.4+flash))*fade
              + mix(dc,vec3(1),.7)*exp(-dd*dd*30.)*(.6+2.*flash)*fade;
       }
+    } else if(id>=5){
+      // charred debris of a shot-down pickup
+      vec3 n=pickNrm(p); float lamp=max(dot(n,-rd),0.);
+      col = vec3(.035,.032,.03)*(lamp*1.4*fall*uLamp + (.5+.5*n.y)*uFog*5.5 + .05) + pow(max(dot(reflect(rd,n),-rd),0.),24.)*fall*uLamp*.25;
     } else if(id>=2){
       int k=id-2; vec3 n=pickNrm(p), pc=PCOL[k];
       float lamp=max(dot(n,-rd),0.), fr=pow(1.-lamp,3.);
@@ -844,7 +857,7 @@ gl.linkProgram(prog);gl.useProgram(prog);
 const vb=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,vb);
 gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
 const loc=gl.getAttribLocation(prog,'p');gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
-const U={};for(const n of['uRes','uTime','uHurt','uCam','uRot','uVar','uBots','uBA','uBB','uCharge','uRecoil','uGun','uBob','uGat','uPick','uEdge','uL0','uL1','uL2','uL3','uBase','uBand','uFog','uLamp','uBr0','uBr1','uPil','uMe','uBotC','uBCol','uDec','uDecC','uHelm','uHelmF','uHelmU','uN','uDet'])U[n]=gl.getUniformLocation(prog,n);
+const U={};for(const n of['uRes','uTime','uHurt','uCam','uRot','uVar','uBots','uBA','uBB','uCharge','uRecoil','uGun','uBob','uGat','uPick','uEdge','uL0','uL1','uL2','uL3','uBase','uBand','uFog','uLamp','uBr0','uBr1','uPil','uMe','uBotC','uBCol','uDec','uDecC','uHelm','uHelmF','uHelmU','uN','uDet','uDeb','uDebF','uDebU'])U[n]=gl.getUniformLocation(prog,n);
 // ---------- creatures: facing + loose helmets ----------
 // The model is a fixed pose in the shader; JS only works out which way each one faces
 // and spawns a charred helmet when one dies. Must match CS/CY in the shader.
@@ -870,7 +883,39 @@ function popHelmet(e){
   if(helmets.length>4) helmets.shift();
 }
 function rotAxis(v,ax,a){ const c=cos(a), s=sin(a), d=vdot(ax,v), cr=vcross(ax,v); return [v[0]*c+cr[0]*s+ax[0]*d*(1-c), v[1]*c+cr[1]*s+ax[1]*d*(1-c), v[2]*c+cr[2]*s+ax[2]*d*(1-c)]; }
+// tumbling debris (death helmets, shot-down pickups): gravity, bounce off rock, spin
+function tumble(list,dt,rad){
+  for(const h of list){ if(!h) continue;
+    h.t+=dt; h.v[1]-=GRAVITY*dt;
+    for(let i=0;i<3;i++) h.p[i]+=h.v[i]*dt;
+    const d=world(...h.p);
+    if(d<rad){ const n=grad(...h.p), vn=vdot(h.v,n);
+      if(vn<0){ for(let i=0;i<3;i++) h.v[i]=(h.v[i]-2*vn*n[i])*.45; h.w=h.w.map(x=>x*.6); }
+      for(let i=0;i<3;i++) h.p[i]+=n[i]*(rad-d); }
+    const wl=len(h.w); if(wl>1e-3){ const ax=h.w.map(x=>x/wl); h.f=norm(rotAxis(h.f,ax,wl*dt)); h.u=norm(rotAxis(h.u,ax,wl*dt)); }
+  }
+}
+const itemDebris=[null,null,null];
+const PICK_RGB=[[.25,1,.4],[1,.32,.12],[1,.3,.8]];
+// a pickup got shot: it bursts in its colour and the charred husk tumbles down
+function pickBoom(i,pos){
+  burst(pos,PICK_RGB[i],{n:90,spd:[6,26],size:[.1,.3],life:[.6,1.6],blobs:14});
+  burst(pos,[1,.85,.6],{n:30,spd:[3,12],size:[.05,.14],life:[.2,.5],blobs:0,flash:false});
+  sfx('pkBoom',pos);
+  const a=performance.now()/1000*1.3+i*2;   // match the spin it had in the shader
+  itemDebris[i]={p:pos.slice(), v:[(random()-.5)*6, 6+random()*4, (random()-.5)*6], f:[-sin(a),0,cos(a)], u:[0,1,0],
+    w:[(random()-.5)*12,(random()-.5)*8,(random()-.5)*12], t:0};
+  picks[i].active=false;
+}
+function destroyPick(i){   // host/offline authority
+  const pk=picks[i]; if(!pk.active) return;
+  const pos=pickPos(pk,performance.now()/1000);
+  pk.timer=PICK_RESPAWN; pickBoom(i,pos);
+  net.bcast({t:'pkboom',i,p:pos});
+}
 function updateHelmets(dt){
+  tumble(itemDebris,dt,.35);
+  for(let i=0;i<3;i++) if(itemDebris[i] && itemDebris[i].t>6) itemDebris[i]=null;
   for(const h of helmets){
     h.t+=dt; h.v[1]-=GRAVITY*dt;
     for(let i=0;i<3;i++) h.p[i]+=h.v[i]*dt;
@@ -895,6 +940,9 @@ function uploadChars(chars,dt){
   const hb=new Float32Array(16), hf=new Float32Array(12), hu=new Float32Array(12);
   helmets.forEach((h,k)=>{ hb.set([...h.p, 1.2*CR_S*(h.t<4.5?1:Math.max(0,1-(h.t-4.5)/1.5))],k*4); hf.set(h.f,k*3); hu.set(h.u,k*3); });
   gl.uniform4fv(U.uHelm,hb); gl.uniform3fv(U.uHelmF,hf); gl.uniform3fv(U.uHelmU,hu);
+  const db=new Float32Array(12), df=new Float32Array(9), du=new Float32Array(9);
+  itemDebris.forEach((h,k)=>{ if(!h) return; db.set([...h.p, h.t<4.5?1:Math.max(0,1-(h.t-4.5)/1.5)],k*4); df.set(h.f,k*3); du.set(h.u,k*3); });
+  gl.uniform4fv(U.uDeb,db); gl.uniform3fv(U.uDebF,df); gl.uniform3fv(U.uDebU,du);
 }
 
 
@@ -1087,12 +1135,15 @@ function fireRail(){
   const right=[cos(P.yaw),0,-sin(P.yaw)];
   let tHit=traceWorld(o,f,650), victim=null;
   for(const b of bots){ if(!b.alive) continue; const t=raySphere(o,f,b.pos,BOT_RAD*1.15); if(t<tHit){tHit=t;victim=b;} }
+  let pkHit=-1; const Tn=performance.now()/1000;
+  picks.forEach((pk,i)=>{ if(!pk.active||!pk.base) return; const t=raySphere(o,f,pickPos(pk,Tn),1.1); if(t<tHit){ tHit=t; victim=null; pkHit=i; } });
   const upv=[-sin(P.pitch)*sin(P.yaw), cos(P.pitch), -sin(P.pitch)*cos(P.yaw)];
   const start=[0,1,2].map(i=>o[i]+right[i]*.26-upv[i]*.22+f[i]*1.05);
   const bcol=gat?PINK:P.color, end=[o[0]+f[0]*tHit,o[1]+f[1]*tHit,o[2]+f[2]*tHit];
   addBeam(start,end,gat?2:0,bcol);
-  net.shot(start,end,gat?2:0,bcol,victim);
-  if(!victim && tHit<650){ addDecal(end,bcol); burst(end,bcol,{n:12,spd:[3,10],size:[.06,.16],life:[.3,.7],blobs:0,flash:false,normal:grad(...end)}); }
+  net.shot(start,end,gat?2:0,bcol,victim,pkHit);
+  if(pkHit>=0){ if(net.mode==='client') pickBoom(pkHit,pickPos(picks[pkHit],Tn)); else destroyPick(pkHit); }
+  else if(!victim && tHit<650){ addDecal(end,bcol); burst(end,bcol,{n:12,spd:[3,10],size:[.06,.16],life:[.3,.7],blobs:0,flash:false,normal:grad(...end)}); }
   sfx(gat?'gat':'rail');
   // knockback: low-g rail jumping (gentler per-shot push for the gatling)
   const kb=gat?1.4:5;
@@ -1459,9 +1510,9 @@ const voice={
 };
 const net={
   mode:'off', peer:null, conn:null, code:'', conns:[], seq:0, sendT:0, status:'',
-  shot(a,b,k,c,victim){
-    if(this.mode==='client') this.toHost({t:'shot',a,b,k,c,v:victim?victim.id:null});
-    else this.bcast({t:'beam',a,b,k,c,h:victim?1:0});
+  shot(a,b,k,c,victim,pk=-1){
+    if(this.mode==='client') this.toHost({t:'shot',a,b,k,c,v:victim?victim.id:null,pk});
+    else this.bcast({t:'beam',a,b,k,c,h:(victim||pk>=0)?1:0});
   },
   // ---- sending ----
   bcast(m,except=null){ if(this.mode!=='host') return; for(const h of bots) if(h.human&&h.conn&&h!==except&&h.conn.open) h.conn.send(m); },
@@ -1531,7 +1582,11 @@ const net={
       const col=Array.isArray(m.c)?m.c:h.color;
       addBeam(m.a,m.b,m.k,col);
       const victim=m.v?(m.v==='H'?P:bots.find(b=>b.id===m.v)):null;
-      this.bcast({t:'beam',a:m.a,b:m.b,k:m.k,c:col,h:victim?1:0},h);
+      const pki=(typeof m.pk==='number' && m.pk>=0 && m.pk<3) ? m.pk : -1;
+      this.bcast({t:'beam',a:m.a,b:m.b,k:m.k,c:col,h:(victim||pki>=0)?1:0},h);
+      if(pki>=0){   // shot a pickup: it must still be there and near the end of the shot
+        const pk=picks[pki]; if(pk.active && len(sub(pickPos(pk,performance.now()/1000),m.b))<4) destroyPick(pki);
+        return; }
       if(!victim){ addDecal(m.b,col); return; }
       // sanity check: the victim must be near the shot line (allows ~ping of movement)
       const d=norm(sub(m.b,m.a)), w=sub(victim.pos,m.a), tt=Math.max(0,w[0]*d[0]+w[1]*d[1]+w[2]*d[2]);
@@ -1609,6 +1664,7 @@ const net={
         if(!m.h){ addDecal(m.b,m.c); if(len(sub(m.b,P.pos))<120) burst(m.b,m.c,{n:10,spd:[3,10],size:[.06,.16],life:[.3,.7],blobs:0,flash:false,normal:grad(...m.b)}); }
         if(len(sub(m.a,P.pos))<200) sfx('brail',m.a,.7);
         break; }
+      case 'pkboom': if(picks[m.i] && (picks[m.i].active || !itemDebris[m.i] || itemDebris[m.i].t>1)) pickBoom(m.i,m.p); break;
       case 'kill': {
         const k=this.proxy(m.k), v=this.proxy(m.v);
         if(m.v===P.id) localDeath(k);
