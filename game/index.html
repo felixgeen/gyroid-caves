@@ -1023,6 +1023,8 @@ const P={id:'H',name:'player',color:[.25,.66,1],hex:'#3fa9ff',shield:false,fuel:
 let bots=[], beams=[], feed=[];
 const keys={}; let mouseDown=false, locked=false;
 
+// everyone (re)spawns with half a jetpack tank and half a gatling belt
+function spawnLoadout(){ P.fuel=JET_FUEL/2; P.gat=GAT_ROUNDS/2; }
 function eye(){return P.pos;}
 function fwd(){const y=P.yaw+punch.y, p=P.pitch+punch.p; return [sin(y)*cos(p), sin(p), cos(y)*cos(p)];}   // you shoot where the (punched) view points
 // view punch: a damped spring on extra view pitch/yaw. Kicks are impulses into its velocity, so a single
@@ -1224,7 +1226,7 @@ function newLevel(seed,exact=false,levelNo=null){
   buildSpawns();
   for(const pk of picks){ pk.active=false; pk.timer=0; }
   beams=[]; feed=[];
-  P.frags=0; P.deaths=0; P.shield=false; P.fuel=0; P.gat=0; P.cool=0; P.hurt=0;
+  P.frags=0; P.deaths=0; P.shield=false; P.cool=0; P.hurt=0; spawnLoadout();
   P.pos=pickSpawn([]); P.vel=[0,0,0]; P.alive=true;
   decals=[]; parts=[];
   if(net.mode!=='client'){
@@ -1252,7 +1254,7 @@ function rebalanceBots(){
 function updatePlayer(dt){
   if(!P.alive){
     P.respawn-=dt;
-    if(P.respawn<=0){ P.pos=pickSpawn(bots.filter(b=>b.alive).map(b=>b.pos)); P.vel=[0,0,0]; P.alive=true; center(''); sfx('respawn'); }
+    if(P.respawn<=0){ P.pos=pickSpawn(bots.filter(b=>b.alive).map(b=>b.pos)); P.vel=[0,0,0]; P.alive=true; spawnLoadout(); center(''); sfx('respawn'); }
     return;
   }
   const fx=sin(P.yaw), fz=cos(P.yaw), rx=cos(P.yaw), rz=-sin(P.yaw);
