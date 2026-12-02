@@ -1024,7 +1024,21 @@ let bots=[], beams=[], feed=[];
 const keys={}; let mouseDown=false, locked=false;
 
 function eye(){return P.pos;}
-function fwd(){return [sin(P.yaw)*cos(P.pitch), sin(P.pitch), cos(P.yaw)*cos(P.pitch)];}
+function fwd(){const y=P.yaw+punch.y, p=P.pitch+punch.p; return [sin(y)*cos(p), sin(p), cos(y)*cos(p)];}   // you shoot where the (punched) view points
+// view punch: a damped spring on extra view pitch/yaw. Kicks are impulses into its velocity, so a single
+// rail shot snaps up and settles, while 10 gatling shots a second keep pushing before it can recover.
+const punch={p:0,y:0,vp:0,vy:0};
+function kick(vp,vy){ punch.vp+=vp; punch.vy+=vy; }
+function updatePunch(dt){
+  const k=140, c=2*Math.sqrt(k)*.85, n=Math.max(1,Math.ceil(dt/.004)), h=dt/n;
+  for(let i=0;i<n;i++){ punch.vp+=(-k*punch.p-c*punch.vp)*h; punch.vy+=(-k*punch.y-c*punch.vy)*h; punch.p+=punch.vp*h; punch.y+=punch.vy*h; }
+}
+// getting shot: the view is knocked up and away from the shooter
+function punchHit(by,mag){
+  let side=random()<.5?-1:1;
+  if(by && by.pos && by!==P){ const d=norm(sub(by.pos,P.pos)); side=Math.sign(d[0]*cos(P.yaw)-d[2]*sin(P.yaw))||side; }
+  kick(mag*(.6+.4*random()), -side*mag*.9);
+}
 // kind: 0 = player (blue), 1 = enemy (red), 2 = player gatling (pink)
 function addBeam(a,b,kind,col){beams.push({a:a.slice(),b:b.slice(),age:0,kind,col}); if(beams.length>MAXR) beams.shift();}
 // ---------- player colours ----------
@@ -1144,7 +1158,10 @@ function fireRail(){
   net.shot(start,end,gat?2:0,bcol,victim,pkHit);
   if(pkHit>=0){ if(net.mode==='client') pickBoom(pkHit,pickPos(picks[pkHit],Tn)); else destroyPick(pkHit); }
   else if(!victim && tHit<650){ addDecal(end,bcol); burst(end,bcol,{n:12,spd:[3,10],size:[.06,.16],life:[.3,.7],blobs:0,flash:false,normal:grad(...end)}); }
-  sfx(gat?'gat':'rail');
+  sfx('rail');   // gatling uses the railgun sound for now (its own 'gat' recipe is kept in sfx.js)
+  // view punch: one rail kick snaps back; each gatling shot in a burst kicks harder, so holding fire climbs
+  const now=performance.now()/1000; P.streak=(now-(P.lastShot||0)<.35)?(P.streak||0)+1:0; P.lastShot=now;
+  if(gat) kick(.45+Math.min(P.streak,15)*.09, (random()-.5)*(.4+Math.min(P.streak,15)*.05)); else kick(1.6,(random()-.5)*.4);
   // knockback: low-g rail jumping (gentler per-shot push for the gatling)
   const kb=gat?1.4:5;
   P.vel[0]-=f[0]*kb; P.vel[1]-=f[1]*kb; P.vel[2]-=f[2]*kb;
@@ -1152,7 +1169,7 @@ function fireRail(){
 }
 
 function hitPlayer(by){
-  if(P.shield){ P.shield=false; P.hurt=.3; sfx('shield'); burst(P.pos,[.3,1,.45],{n:30,blobs:4,flash:false}); addFeed('<span style="color:#5f8">shield broke</span> ('+tag(by)+')'); return; }
+  if(P.shield){ P.shield=false; P.hurt=.3; sfx('shield'); punchHit(by,3.5); burst(P.pos,[.3,1,.45],{n:30,blobs:4,flash:false}); addFeed('<span style="color:#5f8">shield broke</span> ('+tag(by)+')'); return; }
   killPlayer(by);
 }
 function killPlayer(by){
@@ -1164,7 +1181,7 @@ function killPlayer(by){
 // what dying looks/feels like locally (host or client)
 function localDeath(by){
   P.shield=false; P.fuel=0; P.gat=0;
-  P.alive=false; P.respawn=2; P.hurt=.6;
+  P.alive=false; P.respawn=2; P.hurt=.6; punchHit(by,6);
   sfx('gib'); burst(P.pos,P.color); center('fragged by '+(by?by.name:'?'));
 }
 // HOST: resolve a hit on anyone (you, a drone, or a remote human)
@@ -1674,7 +1691,7 @@ const net={
         break; }
       case 'shield':
         burst(m.p,[.3,1,.45],{n:30,blobs:4,flash:false});
-        if(m.id===P.id){ P.shield=false; P.hurt=.3; sfx('shield'); addFeed('<span style="color:#5f8">shield broke</span>'); }
+        if(m.id===P.id){ P.shield=false; P.hurt=.3; sfx('shield'); punchHit(null,3.5); addFeed('<span style="color:#5f8">shield broke</span>'); }
         break;
       case 'grant': collect(m.type); break;
       case 'end': {
@@ -1776,8 +1793,9 @@ function frame(now){
   // camera: the player's eyes, or the floating camera on the end screen
   const ending=match.state==='end';
   const camPos=ending?match.camPos:P.pos;
-  const camYaw=ending?match.camYaw+(END_TIME-match.endT)*.22:P.yaw;
-  const camPitch=ending?sin((END_TIME-match.endT)*.5)*.12:P.pitch;
+  updatePunch(dt);
+  const camYaw=ending?match.camYaw+(END_TIME-match.endT)*.22:P.yaw+punch.y;
+  const camPitch=ending?sin((END_TIME-match.endT)*.5)*.12:P.pitch+punch.p;
   // gatling rails fade ~2.5x faster so 5 shots/s doesn't white out the screen
   for(const bm of beams) bm.age+=dt*(bm.kind===2?4:1);
   for(const d of decals) d.age+=dt; decals=decals.filter(d=>d.age<DEC_LIFE);
