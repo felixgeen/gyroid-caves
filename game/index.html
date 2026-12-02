@@ -45,6 +45,8 @@
   #start{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;background:rgba(0,0,0,.6);text-align:center}
   #start h1{font-size:54px;letter-spacing:12px;margin:0;color:#aff;text-shadow:0 0 20px #0aa}
   #start p{opacity:.85;line-height:1.6}
+  #start p.help{font-size:12px;line-height:1.55;max-width:860px;margin:10px 16px 0;padding:8px 14px;background:rgba(0,10,14,.45);border-top:1px solid #154}
+  #start{overflow-y:auto}
   #setup{display:flex;flex-direction:column;align-items:center;gap:14px;margin:10px 0 6px;padding:18px 26px;background:rgba(0,20,26,.6);border:1px solid #2aa}
   #setup label{letter-spacing:3px;font-size:14px}
   #nameIn{margin-left:10px;background:#021216;color:#fff;border:1px solid #3cc;padding:6px 10px;font:16px Consolas,monospace;width:200px;outline:none}
@@ -106,9 +108,13 @@
     <div id="netStatus"></div>
     <button id="playBtn">PLAY OFFLINE</button>
   </div>
-  <p>
+  <p class="help">
   WASD move · SPACE jump · MOUSE aim · LMB rail (knocks you back — rail-jump!) · Y chat · hold V talk · TAB scores · K suicide · ESC menu<br>
-  DEATHMATCH — first to 50 frags · N skip to next cave · 1-4 rock type · [ ] render scale · ESC release mouse<br>pickups: <span style='color:#5f8'>SHIELD</span> survive one hit · <span style='color:#f64'>JETPACK</span> hold SPACE to fly · <span style='color:#f6c'>GATLING</span> hold LMB, 5 rails/s</p>
+  DEATHMATCH — first to 50 frags · N skip to next cave · 1-4 rock type · [ ] render scale · ESC release mouse<br>
+  everyone spawns with half a jetpack tank and half a gatling belt · shoot a pickup to blow it up<br>
+  pickups: <span style='color:#5f8'>SHIELD</span> survive one hit · <span style='color:#f64'>JETPACK</span> hold SPACE to fly · <span style='color:#f6c'>GATLING</span> hold LMB, 10 rails/s, 50 rounds<br>
+  <span style='color:#f33'>AIM ASSIST</span> (red target, 20 s) hold LMB or RMB — your aim glides onto anyone within 5° of the crosshair · RMB aims without firing<br>
+  <span style='color:#eef'>INVISIBILITY</span> (white ghost, 30 s) you turn to glass, drones only spot you up close · <span style='color:#4ef'>ESP</span> (cyan eye, 30 s) see players and pickups through walls</p>
 </div>
 
 <script>
