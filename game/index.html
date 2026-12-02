@@ -1161,9 +1161,6 @@ function fireRail(){
   if(pkHit>=0){ if(net.mode==='client') pickBoom(pkHit,pickPos(picks[pkHit],Tn)); else destroyPick(pkHit); }
   else if(!victim && tHit<650){ addDecal(end,bcol); burst(end,bcol,{n:12,spd:[3,10],size:[.06,.16],life:[.3,.7],blobs:0,flash:false,normal:grad(...end)}); }
   sfx(gat?'gat':'rail');
-  // view punch: one rail kick snaps back; each gatling shot in a burst kicks harder, so holding fire climbs
-  const now=performance.now()/1000; P.streak=(now-(P.lastShot||0)<.35)?(P.streak||0)+1:0; P.lastShot=now;
-  if(gat) kick(.45+Math.min(P.streak,15)*.09, (random()-.5)*(.4+Math.min(P.streak,15)*.05)); else kick(1.6,(random()-.5)*.4);
   // knockback: low-g rail jumping (gentler per-shot push for the gatling)
   const kb=gat?1.4:5;
   P.vel[0]-=f[0]*kb; P.vel[1]-=f[1]*kb; P.vel[2]-=f[2]*kb;
@@ -1183,7 +1180,10 @@ function killPlayer(by){
 // what dying looks/feels like locally (host or client)
 function localDeath(by){
   P.shield=false; P.fuel=0; P.gat=0;
-  P.alive=false; P.respawn=2; P.hurt=.6; punchHit(by,6);
+  P.alive=false; P.respawn=3; P.hurt=.6;
+  // your head comes off: the camera rides along behind your charred helmet as it tumbles
+  P.fy=P.yaw; popHelmet(P); P.deathHelm=helmets[helmets.length-1];
+  P.deathBack=[-sin(P.yaw),0,-cos(P.yaw)]; P.dcam=P.pos.slice();
   sfx('gib'); burst(P.pos,P.color); center('fragged by '+(by?by.name:'?'));
 }
 // HOST: resolve a hit on anyone (you, a drone, or a remote human)
@@ -1795,10 +1795,18 @@ function frame(now){
   match.introT=Math.max(0,match.introT-dt);
   // camera: the player's eyes, or the floating camera on the end screen
   const ending=match.state==='end';
-  const camPos=ending?match.camPos:P.pos;
   updatePunch(dt);
-  const camYaw=ending?match.camYaw+(END_TIME-match.endT)*.22:P.yaw+punch.y;
-  const camPitch=ending?sin((END_TIME-match.endT)*.5)*.12:P.pitch+punch.p;
+  // death cam: chase your own helmet from a couple of metres back, kept out of the rock, always looking at it
+  let dc=null;
+  if(!P.alive && !ending && P.deathHelm && helmets.includes(P.deathHelm)){
+    const h=P.deathHelm, b=P.deathBack, want=[h.p[0]+b[0]*2.6, h.p[1]+1.1, h.p[2]+b[2]*2.6];
+    for(let k=0;k<10 && world(...want)<.5;k++) for(let i=0;i<3;i++) want[i]=want[i]*.75+h.p[i]*.25;
+    for(let i=0;i<3;i++) P.dcam[i]+=(want[i]-P.dcam[i])*Math.min(1,dt*7);
+    const d=sub(h.p,P.dcam); dc={pos:P.dcam, yaw:Math.atan2(d[0],d[2]), pitch:Math.atan2(d[1],Math.hypot(d[0],d[2]))};
+  }
+  const camPos=ending?match.camPos:dc?dc.pos:P.pos;
+  const camYaw=ending?match.camYaw+(END_TIME-match.endT)*.22:dc?dc.yaw:P.yaw+punch.y;
+  const camPitch=ending?sin((END_TIME-match.endT)*.5)*.12:dc?dc.pitch:P.pitch+punch.p;
   // gatling rails fade ~2.5x faster so 5 shots/s doesn't white out the screen
   for(const bm of beams) bm.age+=dt*(bm.kind===2?4:1);
   for(const d of decals) d.age+=dt; decals=decals.filter(d=>d.age<DEC_LIFE);
