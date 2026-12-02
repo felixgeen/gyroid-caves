@@ -418,8 +418,8 @@ uniform vec2 uRes; uniform float uTime, uHurt; uniform vec3 uCam; uniform mat3 u
 uniform vec4 uBots[${MAXB}];
 uniform vec4 uBA[${MAXR}]; uniform vec4 uBB[${MAXR}];
 uniform float uCharge, uRecoil, uGun, uGat; uniform vec2 uBob;
-uniform vec4 uPick[3]; uniform vec3 uEdge;
-uniform vec4 uDeb[3]; uniform vec3 uDebF[3], uDebU[3];   // shot-down pickups tumbling as charred debris (w = scale, 0 = none)
+uniform vec4 uPick[4]; uniform vec3 uEdge;
+uniform vec4 uDeb[4]; uniform vec3 uDebF[4], uDebU[4];   // shot-down pickups tumbling as charred debris (w = scale, 0 = none)
 uniform vec3 uMe; uniform vec3 uBotC[${MAXB}]; uniform vec3 uBCol[${MAXR}];
 uniform vec4 uDec[${MAXD}]; uniform vec3 uDecC[${MAXD}];
 uniform ivec4 uN;   // live counts: decals, beams, creatures, loose helmets (arrays are packed from 0)
@@ -510,7 +510,7 @@ vec2 bots(vec3 p){
 vec2 botAt(vec3 p,int bi){ return bi>=20 ? helmFree(p,bi-20) : charSD(p,bi); }
 mat2 r2(float a){float c=cos(a),s=sin(a);return mat2(c,-s,s,c);}
 // ===================== PICKUPS (world space) =====================
-const vec3 PCOL[3] = vec3[3](vec3(.25,1.,.4), vec3(1.,.32,.12), vec3(1.,.3,.8));
+const vec3 PCOL[4] = vec3[4](vec3(.25,1.,.4), vec3(1.,.32,.12), vec3(1.,.3,.8), vec3(1.,.07,.1));
 float capY(vec3 p,float a,float b,float r){ p.y-=clamp(p.y,a,b); return length(p)-r; }
 float cylY(vec3 p,float a,float b,float r){ vec2 d=vec2(length(p.xz)-r, max(a-p.y,p.y-b)); return min(max(d.x,d.y),0.)+length(max(d,0.)); }
 float box3(vec3 p,vec3 b){vec3 q=abs(p)-b;return length(max(q,0.))+min(max(q.x,max(q.y,q.z)),0.);}
@@ -544,9 +544,17 @@ float pkBelt(vec3 q){
   }
   return d-.005;
 }
+// aim assist: a glowing red target symbol — two rings, crosshair ticks and a centre dot
+float pkTarget(vec3 q){
+  float r1=length(vec2(length(q.xy)-.5,q.z))-.045, r2=length(vec2(length(q.xy)-.27,q.z))-.035;
+  vec2 a=abs(q.xy); float tick=box3(vec3(max(a.x,a.y)-.47,min(a.x,a.y),q.z),vec3(.17,.03,.03));
+  float dot_=length(q)-.075;
+  return min(min(r1,r2),min(tick,dot_));
+}
+float pkShape(int i,vec3 l){ return i==0 ? pkShield(l) : i==1 ? pkJet(l) : i==2 ? pkBelt(l) : pkTarget(l); }
 vec2 picks(vec3 p){
   vec2 r=vec2(1e9,-1.);
-  for(int i=0;i<3;i++){
+  for(int i=0;i<4;i++){
     if(uPick[i].w<=0.) continue;
     vec3 l=p-uPick[i].xyz;
     float bd=length(l)-1.;
@@ -554,17 +562,17 @@ vec2 picks(vec3 p){
     if(bd>.3) d=bd;                       // cheap bound when far away
     else {
       l.xz*=r2(uTime*1.3+float(i)*2.);
-      d = i==0 ? pkShield(l) : i==1 ? pkJet(l) : pkBelt(l);
+      d = pkShape(i,l);
     }
     if(d<r.x) r=vec2(d,float(i));
   }
-  for(int i=0;i<3;i++){
+  for(int i=0;i<4;i++){
     float sc=uDeb[i].w; if(sc<=0.) continue;
     vec3 w=p-uDeb[i].xyz; float bd=length(w)-1.1*sc, d;
     if(bd>.3) d=bd;
     else { vec3 f=uDebF[i], u=uDebU[i], rr=cross(u,f); vec3 l=vec3(dot(w,rr),dot(w,u),dot(w,f))/sc;
-      d=(i==0 ? pkShield(l) : i==1 ? pkJet(l) : pkBelt(l))*sc; }
-    if(d<r.x) r=vec2(d,3.+float(i));
+      d=pkShape(i,l)*sc; }
+    if(d<r.x) r=vec2(d,4.+float(i));
   }
   return r;
 }
@@ -752,7 +760,7 @@ void main(){
       if(p.y<uL2.w) alb*=.45+.4*cos(vec3(1,2,3)*.5-p.y*.08+uL3.y);   // murky "water" tint
       col = alb*(lamp*1.1*fall*uLamp + (.5+.5*n.y)*uFog*5.5 + max(n.y,0.)*.12*smoothstep(-60.,60.,p.y))*ao;
       // pickups light the rock around them
-      for(int i=0;i<3;i++){ if(uPick[i].w>0.){ vec3 L=uPick[i].xyz-p; float l2=dot(L,L);
+      for(int i=0;i<4;i++){ if(uPick[i].w>0.){ vec3 L=uPick[i].xyz-p; float l2=dot(L,L);
         col += PCOL[i]*max(dot(n,L*inversesqrt(l2)),0.)*4./(1.+l2)*ao; } }
       // light cast by nearby bots
       for(int i=0;i<uN.z;i++){ if(uBots[i].w>0.){ vec3 L=uBots[i].xyz-p; float l2=dot(L,L); if(l2>900.) continue;   // too far to matter
@@ -767,7 +775,7 @@ void main(){
         col += dc*(exp(-dd*dd*2.5)*(1.1+2.5*flash) + exp(-dd*1.3)*.3*(.4+flash))*fade
              + mix(dc,vec3(1),.7)*exp(-dd*dd*30.)*(.6+2.*flash)*fade;
       }
-    } else if(id>=5){
+    } else if(id>=6){
       // charred debris of a shot-down pickup
       vec3 n=pickNrm(p); float lamp=max(dot(n,-rd),0.);
       col = vec3(.035,.032,.03)*(lamp*1.4*fall*uLamp + (.5+.5*n.y)*uFog*5.5 + .05) + pow(max(dot(reflect(rd,n),-rd),0.),24.)*fall*uLamp*.25;
@@ -812,7 +820,7 @@ void main(){
     col = mix(col, FOG, 1.-exp(-t*.0035));
   }
   // pickup aura
-  for(int i=0;i<3;i++){ if(uPick[i].w<=0.) continue;
+  for(int i=0;i<4;i++){ if(uPick[i].w<=0.) continue;
     vec3 c=uPick[i].xyz-ro; float tc=dot(c,rd);
     if(tc>0. && tc<t+1.){ float dd=length(c-rd*tc); col += PCOL[i]*(exp(-dd*1.6)*.22+exp(-dd*.4)*.03)*(.8+.2*sin(uTime*4.)); } }
   // rail beams: hot core + expanding spiral + soft halo + impact flare.
@@ -895,8 +903,8 @@ function tumble(list,dt,rad){
     const wl=len(h.w); if(wl>1e-3){ const ax=h.w.map(x=>x/wl); h.f=norm(rotAxis(h.f,ax,wl*dt)); h.u=norm(rotAxis(h.u,ax,wl*dt)); }
   }
 }
-const itemDebris=[null,null,null];
-const PICK_RGB=[[.25,1,.4],[1,.32,.12],[1,.3,.8]];
+const itemDebris=[null,null,null,null];
+const PICK_RGB=[[.25,1,.4],[1,.32,.12],[1,.3,.8],[1,.07,.1]];
 // a pickup got shot: it bursts in its colour and the charred husk tumbles down
 function pickBoom(i,pos){
   burst(pos,PICK_RGB[i],{n:90,spd:[6,26],size:[.1,.3],life:[.6,1.6],blobs:14});
@@ -915,7 +923,7 @@ function destroyPick(i){   // host/offline authority
 }
 function updateHelmets(dt){
   tumble(itemDebris,dt,.35);
-  for(let i=0;i<3;i++) if(itemDebris[i] && itemDebris[i].t>6) itemDebris[i]=null;
+  for(let i=0;i<4;i++) if(itemDebris[i] && itemDebris[i].t>6) itemDebris[i]=null;
   for(const h of helmets){
     h.t+=dt; h.v[1]-=GRAVITY*dt;
     for(let i=0;i<3;i++) h.p[i]+=h.v[i]*dt;
@@ -940,7 +948,7 @@ function uploadChars(chars,dt){
   const hb=new Float32Array(16), hf=new Float32Array(12), hu=new Float32Array(12);
   helmets.forEach((h,k)=>{ hb.set([...h.p, 1.2*CR_S*(h.t<4.5?1:Math.max(0,1-(h.t-4.5)/1.5))],k*4); hf.set(h.f,k*3); hu.set(h.u,k*3); });
   gl.uniform4fv(U.uHelm,hb); gl.uniform3fv(U.uHelmF,hf); gl.uniform3fv(U.uHelmU,hu);
-  const db=new Float32Array(12), df=new Float32Array(9), du=new Float32Array(9);
+  const db=new Float32Array(16), df=new Float32Array(12), du=new Float32Array(12);
   itemDebris.forEach((h,k)=>{ if(!h) return; db.set([...h.p, h.t<4.5?1:Math.max(0,1-(h.t-4.5)/1.5)],k*4); df.set(h.f,k*3); du.set(h.u,k*3); });
   gl.uniform4fv(U.uDeb,db); gl.uniform3fv(U.uDebF,df); gl.uniform3fv(U.uDebU,du);
 }
@@ -1021,10 +1029,28 @@ const FRAG_LIMIT=50, END_TIME=5;
 const match={state:'play', endT:0, winner:null, level:0, introT:0, camPos:[0,0,0], camYaw:0};
 const P={id:'H',name:'player',color:[.25,.66,1],hex:'#3fa9ff',shield:false,fuel:0,gat:0,coolMax:RAIL_COOL,pos:[0,0,0],vel:[0,0,0],yaw:0,pitch:0,ground:false,jumps:0,alive:true,respawn:0,cool:0,frags:0,deaths:0,hurt:0};
 let bots=[], beams=[], feed=[];
-const keys={}; let mouseDown=false, locked=false;
+const keys={}; let mouseDown=false, rightDown=false, locked=false;
 
+// aim assist pickup: while it lasts and you hold either mouse button, your view glides onto the nearest
+// visible target within AIM_CONE of the crosshair
+function aimAssist(dt){
+  P.aimLock=null;
+  if(!(P.aimT>0)) return;
+  P.aimT=Math.max(0,P.aimT-dt); if(P.aimT===0){ addFeed('<span style="color:#f44">aim assist ran out</span>'); return; }
+  if(!(mouseDown||rightDown) || !locked){ P.lastLock=null; return; }
+  const f=fwd(), o=eye(); let best=null, bestA=AIM_CONE;
+  for(const b of bots){ if(!b.alive) continue;
+    const d=sub(b.pos,o), L=len(d); if(L<1||L>400) continue;
+    const a=Math.acos(Math.max(-1,Math.min(1,(d[0]*f[0]+d[1]*f[1]+d[2]*f[2])/L)));
+    if(a<bestA && los(o,b.pos)){ bestA=a; best=b; } }
+  if(!best){ P.lastLock=null; return; }
+  const d=sub(best.pos,o), ty=Math.atan2(d[0],d[2]), tp=Math.atan2(d[1],Math.hypot(d[0],d[2]));
+  const k=1-Math.exp(-dt*14);   // smooth: closes ~75% of the gap every 0.1 s
+  P.yaw+=Math.atan2(Math.sin(ty-P.yaw),Math.cos(ty-P.yaw))*k; P.pitch+=(tp-P.pitch)*k;
+  if(best!==P.lastLock) sfx('lock'); P.lastLock=best; P.aimLock=best;
+}
 // everyone (re)spawns with half a jetpack tank and half a gatling belt
-function spawnLoadout(){ P.fuel=JET_FUEL/2; P.gat=GAT_ROUNDS/2; }
+function spawnLoadout(){ P.fuel=JET_FUEL/2; P.gat=GAT_ROUNDS/2; P.aimT=0; }
 function eye(){return P.pos;}
 function fwd(){const y=P.yaw+punch.y, p=P.pitch+punch.p; return [sin(y)*cos(p), sin(p), cos(y)*cos(p)];}   // you shoot where the (punched) view points
 // view punch: a damped spring on extra view pitch/yaw. Kicks are impulses into its velocity, so a single
@@ -1095,8 +1121,8 @@ function newBot(i){
 // ============================================================================
 //  Pickups: one of each type max; respawn 10s after being taken, somewhere new
 // ============================================================================
-const PICK_TYPES=[{name:'SHIELD',css:'#5f8'},{name:'JETPACK',css:'#f64'},{name:'GATLING GUN',css:'#f6c'}];
-const JET_FUEL=20, GAT_ROUNDS=50, GAT_COOL=.1, PICK_RESPAWN=10;
+const PICK_TYPES=[{name:'SHIELD',css:'#5f8'},{name:'JETPACK',css:'#f64'},{name:'GATLING GUN',css:'#f6c'},{name:'AIM ASSIST',css:'#f33'}];
+const JET_FUEL=20, GAT_ROUNDS=50, GAT_COOL=.1, PICK_RESPAWN=10, AIM_TIME=20, AIM_CONE=5*Math.PI/180;
 let picks=PICK_TYPES.map((t,i)=>({type:i,active:false,timer:0,base:null,phase:random()*6.28}));
 function placePick(pk){
   for(let k=0;k<80;k++){
@@ -1111,10 +1137,11 @@ function placePick(pk){
 }
 function pickPos(pk,t){ return [pk.base[0], pk.base[1]+sin(t*1.6+pk.phase)*1.0, pk.base[2]]; }
 function collect(type){
-  sfx(['shieldPick','jetPick','gatPick'][type]);
+  sfx(['shieldPick','jetPick','gatPick','aimPick'][type]);
   if(type===0){ P.shield=true; addFeed('<span style="color:#5f8">+ SHIELD</span>'); }
   if(type===1){ P.fuel=JET_FUEL; addFeed('<span style="color:#f64">+ JETPACK</span> — hold SPACE'); }
   if(type===2){ P.gat=GAT_ROUNDS; addFeed('<span style="color:#f6c">+ GATLING GUN</span> — hold fire'); }
+  if(type===3){ P.aimT=AIM_TIME; addFeed('<span style="color:#f33">+ AIM ASSIST</span> — hold a mouse button'); }
 }
 function updatePicks(dt,time){
   for(const pk of picks){
@@ -1179,7 +1206,7 @@ function killPlayer(by){
 }
 // what dying looks/feels like locally (host or client)
 function localDeath(by){
-  P.shield=false; P.fuel=0; P.gat=0;
+  P.shield=false; P.fuel=0; P.gat=0; P.aimT=0;
   P.alive=false; P.respawn=3; P.hurt=.6;
   // your head comes off and the camera goes with it: you watch the world through its eyes as it tumbles
   P.fy=P.yaw; popHelmet(P); P.deathHelm=helmets[helmets.length-1];
@@ -1290,6 +1317,7 @@ function updatePlayer(dt){
     if(!wasGround && P.ground && vy<-5) sfx('land',null,Math.min(1,(-vy-3)/12));
   }
   if(P.cool>0) P.cool-=dt;
+  aimAssist(dt);
   if(mouseDown) fireRail();
 }
 
@@ -1399,8 +1427,9 @@ document.addEventListener('pointerlockchange',()=>{
 });
 document.addEventListener('mousemove',e=>{ if(!locked) return;
   P.yaw+=e.movementX*.0022; P.pitch=Math.max(-1.55,Math.min(1.55,P.pitch-e.movementY*.0022)); });
-document.addEventListener('mousedown',e=>{ if(locked&&e.button===0&&!chatEl.classList.contains('open')) mouseDown=true; });
-document.addEventListener('mouseup',e=>{ if(e.button===0) mouseDown=false; });
+document.addEventListener('mousedown',e=>{ if(locked&&e.button===0&&!chatEl.classList.contains('open')) mouseDown=true; if(locked&&e.button===2) rightDown=true; });
+document.addEventListener('contextmenu',e=>{ if(locked) e.preventDefault(); });
+document.addEventListener('mouseup',e=>{ if(e.button===0) mouseDown=false; if(e.button===2) rightDown=false; });
 addEventListener('keydown',e=>{
   if(e.code==='Tab'){ e.preventDefault(); tabHeld=true; return; }
   if(e.target&&e.target.tagName==='INPUT') return;     // typing your name isn't gameplay
@@ -1601,7 +1630,7 @@ const net={
       addBeam(m.a,m.b,m.k,col);
       if(len(sub(m.a,P.pos))<200) sfx(m.k===2?'gat':'brail',m.a,.7);
       const victim=m.v?(m.v==='H'?P:bots.find(b=>b.id===m.v)):null;
-      const pki=(typeof m.pk==='number' && m.pk>=0 && m.pk<3) ? m.pk : -1;
+      const pki=(typeof m.pk==='number' && m.pk>=0 && m.pk<picks.length) ? m.pk : -1;
       this.bcast({t:'beam',a:m.a,b:m.b,k:m.k,c:col,h:(victim||pki>=0)?1:0},h);
       if(pki>=0){   // shot a pickup: it must still be there and near the end of the shot
         const pk=picks[pki]; if(pk.active && len(sub(pickPos(pk,performance.now()/1000),m.b))<4) destroyPick(pki);
@@ -1842,7 +1871,7 @@ function frame(now){
   gl.uniform1f(U.uRecoil, P.cool>0 ? Math.exp(-since*12)*(1-Math.exp(-since*60)) : 0);
   gl.uniform1f(U.uGun, P.alive&&!ending?1:0);
   gl.uniform1f(U.uGat, P.gat>0?1:0);
-  const pkBuf=new Float32Array(12);
+  const pkBuf=new Float32Array(16);
   picks.forEach((pk,i)=>{ if(pk.active) pkBuf.set([...pickPos(pk,T),1],i*4); });
   gl.uniform4fv(U.uPick,pkBuf);
   // screen-edge glow: green = shield, red = jetpack
@@ -1894,6 +1923,7 @@ function frame(now){
   if(P.shield) pw+=`<div style="color:#5f8">◆ SHIELD</div>`;
   if(P.fuel>0) pw+=`<div style="color:#f86">JETPACK<span class="bar"><i style="width:${100*P.fuel/JET_FUEL}%"></i></span>${P.fuel.toFixed(1)}s</div>`;
   if(P.gat>0) pw+=`<div style="color:#f6c">GATLING ${P.gat} / ${GAT_ROUNDS}</div>`;
+  if(P.aimT>0) pw+=`<div style="color:#f44">⌖ AIM ASSIST<span class="bar"><i style="width:${100*P.aimT/AIM_TIME}%;background:#f44"></i></span>${P.aimT.toFixed(1)}s${P.aimLock?' — LOCKED':''}</div>`;
   elPw.innerHTML=pw;
   // floating labels over pickups (only when in view and not behind rock)
   labelTick-=dt;

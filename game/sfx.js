@@ -148,6 +148,14 @@ const SFX=(()=>{
       clicks(o,t+.03,18,.45,.25,2000,6000,4);
       metal(filt(o,'highpass',400),t+.01,520,.6,.06);
     },
+    // aim assist pickup: targeting computer powering up — rising sweep and three lock-on beeps
+    aimPick(o,t){
+      osc(filt(o,'lowpass',4000),t,'sawtooth',300,1800,.3,.06,.01,.25);
+      [0,.1,.2].forEach((dt,i)=>osc(o,t+.18+dt,'square',1500+i*400,1500+i*400,.07,.07,.002));
+      osc(o,t+.5,'sine',2400,2400,.25,.1,.002,.25,.5);
+    },
+    // aim assist grabbed a new target: tiny double tick
+    lock(o,t){ osc(o,t,'square',2200,2200,.03,.05,.001); osc(o,t+.045,'square',2900,2900,.04,.05,.001); },
     // jetpack pickup: short blip, 1440 then 690 Hz, with a puff of noise (~0.15 s)
     jetPick(o,t){
       const lp=filt(o,'lowpass',3000);
