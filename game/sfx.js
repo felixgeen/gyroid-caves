@@ -154,6 +154,18 @@ const SFX=(()=>{
       [0,.1,.2].forEach((dt,i)=>osc(o,t+.18+dt,'square',1500+i*400,1500+i*400,.07,.07,.002));
       osc(o,t+.5,'sine',2400,2400,.25,.1,.002,.25,.5);
     },
+    // invisibility pickup: a breathy shimmer that fades away downward, like you're dissolving
+    invisPick(o,t){
+      noise(o,t,.7,.25,'bandpass',6000,900,2,.05,white,.3);
+      [0,7,-7].forEach((c,i)=>osc(o,t+i*.015,'sine',1400*(1+c/1200),380*(1+c/1200),.7,.07,.04,.65));   // detuned chorus glide
+      osc(o,t,'triangle',2800,1200,.35,.04,.01);
+    },
+    // ESP pickup: a sonar ping with an eerie rising shimmer
+    espPick(o,t){
+      osc(o,t,'sine',1250,1250,.9,.18,.002,.9,.05); osc(o,t+.18,'sine',1250,1250,.6,.07,.002);
+      osc(filt(o,'bandpass',2000,4),t,'sawtooth',500,1600,.45,.05,.05,.4);
+      noise(o,t,.5,.06,'bandpass',3000,7000,3,.05);
+    },
     // aim assist grabbed a new target: tiny double tick
     lock(o,t){ osc(o,t,'square',2200,2200,.03,.05,.001); osc(o,t+.045,'square',2900,2900,.04,.05,.001); },
     // jetpack pickup: short blip, 1440 then 690 Hz, with a puff of noise (~0.15 s)
