@@ -58,6 +58,15 @@
   #playBtn:hover{background:#085}
   #mp{display:flex;gap:10px;align-items:center}
   #droneRow{display:flex;gap:10px;align-items:center}
+  #mapBox{display:flex;flex-direction:column;gap:7px;align-items:center;font-size:13px;letter-spacing:2px}
+  #mapRow,#poolRow{display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:center}
+  #mapName{color:#ffd54a;letter-spacing:1px} #mapName small{color:#9bb;opacity:.8}
+  #favBtn.on{background:#3a2a00;border-color:#ffd54a;color:#ffd54a}
+  .pool.on{background:#063;border-color:#3c9;color:#cfe}
+  #poolNote{font-size:11px;opacity:.7;letter-spacing:1px}
+  #favList{max-height:96px;overflow-y:auto;font-size:12px;letter-spacing:1px;text-align:left;min-width:320px}
+  #favList div{display:flex;gap:8px;align-items:center;padding:2px 6px;border-bottom:1px solid #123}
+  #favList a{cursor:pointer;color:#bff} #favList a:hover{color:#fff} #favList .x{margin-left:auto;color:#f88}
   #droneIn{width:170px;accent-color:#3c9}
   #droneVal{min-width:120px;color:#ffd54a}
   #droneRow.off{opacity:.4}
@@ -98,6 +107,11 @@
     <label>NAME <input id="nameIn" maxlength="16" spellcheck="false" autocomplete="off"></label>
     <div id="swatches"></div>
     <label id="droneRow">DRONES <input id="droneIn" type="range" min="0" max="9" step="1"> <span id="droneVal"></span></label>
+    <div id="mapBox">
+      <div id="mapRow">MAP <span id="mapName"></span> <button id="favBtn" class="mpb">☆ FAVOURITE MAP</button></div>
+      <div id="poolRow">MAP POOL <button class="mpb pool" data-pool="random">RANDOM</button><button class="mpb pool" data-pool="fav">FAVOURITES</button> <span id="poolNote"></span></div>
+      <div id="favList"></div>
+    </div>
     <div id="mp">
       <button id="hostBtn" class="mpb">HOST GAME</button>
       <span style="opacity:.6">or join</span>
@@ -1303,6 +1317,52 @@ function endMatch(winner){
   sfx(winner===P?'win':'lose');
   net.bcast({t:'end',w:winner.id});
 }
+// ---------- map names & favourites ----------
+// every cave gets a descriptive name from what it contains, plus its seed so it can be found again exactly
+const cap=w=>w.replace(/(^|\s)\S/g,c=>c.toUpperCase());
+function mapName(L){
+  const size = L.R>168 ? 'Great ' : L.R<138 ? 'Narrow ' : '';
+  const feat = L.br.on ? (L.pil.length>=5 ? 'Viaduct Halls' : 'Viaduct') : L.pil.length>=6 ? 'Pillar Forest' : L.pil.length>=4 ? 'Columns' : 'Hollows';
+  return {title:size+cap(L.pal.name)+' '+feat, sub:L.shapeName+' · '+VARIANT_NAMES[L.variant], seed:L.seed>>>0};
+}
+const mapLabel=L=>{ const n=mapName(L); return n.title+' #'+n.seed; };
+let mapPool='random';
+function loadFavs(){ try{ const f=JSON.parse(localStorage.getItem('gyroidFavs')||'[]'); return Array.isArray(f)?f.filter(x=>Number.isFinite(x.seed)):[]; }catch(e){ return []; } }
+function saveFavs(f){ try{ localStorage.setItem('gyroidFavs',JSON.stringify(f)); }catch(e){} }
+function isFav(seed){ return loadFavs().some(f=>f.seed===(seed>>>0)); }
+function toggleFav(){
+  const f=loadFavs(), sd=LV.seed>>>0, i=f.findIndex(x=>x.seed===sd);
+  if(i>=0){ f.splice(i,1); addFeed('removed <b>'+esc(mapLabel(LV))+'</b> from favourites'); }
+  else { f.push({seed:sd, name:mapLabel(LV)}); addFeed('★ <b>'+esc(mapLabel(LV))+'</b> added to favourites'); sfx('pickSpawn'); }
+  saveFavs(f); showMapUI();
+}
+// host/offline: choose the next cave from the selected pool
+function nextMap(){
+  const f=loadFavs();
+  if(mapPool==='fav' && f.length){
+    let pick=f[(random()*f.length)|0];
+    for(let k=0;k<8 && f.length>1 && pick.seed===(LV&&LV.seed>>>0);k++) pick=f[(random()*f.length)|0];
+    newLevel(pick.seed,true);
+  } else newLevel((Math.random()*2**31)|0);
+}
+function showMapUI(){
+  if(!LV) return;
+  const n=mapName(LV), f=loadFavs(), fav=isFav(LV.seed);
+  document.getElementById('mapName').innerHTML=esc(n.title)+' <small>#'+n.seed+' · '+esc(n.sub)+'</small>';
+  const fb=document.getElementById('favBtn'); fb.textContent=fav?'★ FAVOURITED':'☆ FAVOURITE MAP'; fb.classList.toggle('on',fav);
+  for(const b of document.querySelectorAll('.pool')){ b.classList.toggle('on',b.dataset.pool===mapPool); if(b.dataset.pool==='fav') b.textContent='FAVOURITES ('+f.length+')'; }
+  const client=net.mode==='client';
+  document.getElementById('poolNote').textContent = client ? 'the host picks the caves' : mapPool==='fav'&&!f.length ? 'no favourites yet — using random' : 'N = next cave from this pool';
+  document.getElementById('favList').innerHTML = f.map((x,i)=>`<div><a data-i="${i}" title="play this cave now">▶ ${esc(x.name)}</a><a class="x" data-x="${i}" title="remove">✕</a></div>`).join('');
+}
+document.getElementById('favBtn').onclick=toggleFav;
+for(const b of document.querySelectorAll('.pool')) b.onclick=()=>{ mapPool=b.dataset.pool; saveProfile(); showMapUI(); };
+document.getElementById('favList').onclick=e=>{
+  const a=e.target.closest('a'); if(!a) return; const f=loadFavs();
+  if(a.dataset.x!==undefined){ f.splice(+a.dataset.x,1); saveFavs(f); showMapUI(); return; }
+  if(net.mode==='client'){ addFeed('only the host can change the cave'); return; }
+  const x=f[+a.dataset.i]; if(x){ newLevel(x.seed,true); }
+};
 function newLevel(seed,exact=false,levelNo=null){
   match.level = levelNo ?? match.level+1;
   if(exact){ LV=genLevel(seed); VARIANT=LV.variant; } else makeLevel(seed);
@@ -1321,6 +1381,7 @@ function newLevel(seed,exact=false,levelNo=null){
   center('');
   net.bcast({t:'level',seed:LV.seed,n:match.level});
   net.sendRoster();
+  showMapUI();
 }
 // keep 9 participants: drones fill whatever slots humans don't
 const TOTAL_SLOTS=9;
@@ -1452,9 +1513,10 @@ function loadProfile(){
   setColor(P, COLORS.includes(pr.hex)?pr.hex:COLORS[(random()*COLORS.length)|0]);
   nameIn.value=P.name;
   if(Number.isInteger(pr.drones)&&pr.drones>=0&&pr.drones<=9) droneSetting=pr.drones;
+  if(pr.pool==='fav') mapPool='fav';
   showDrones();
 }
-function saveProfile(){ try{ localStorage.setItem('gyroidProfile',JSON.stringify({name:P.name,hex:P.hex,drones:droneSetting})); }catch(e){} }
+function saveProfile(){ try{ localStorage.setItem('gyroidProfile',JSON.stringify({name:P.name,hex:P.hex,drones:droneSetting,pool:mapPool})); }catch(e){} }
 const droneIn=document.getElementById('droneIn'), droneVal=document.getElementById('droneVal');
 function showDrones(){ droneIn.value=droneSetting; droneVal.textContent=droneSetting>=9?'AUTO (fill to '+TOTAL_SLOTS+')':droneSetting===0?'NONE':droneSetting+''; }
 droneIn.oninput=()=>{
@@ -1499,7 +1561,7 @@ addEventListener('keydown',e=>{
   keys[e.code]=true;
   if(e.code==='Space'){ e.preventDefault(); if(!e.repeat) jumpQueued=true; }
   if(e.code==='KeyK' && !e.repeat) suicide();
-  if(e.code==='KeyN' && match.state==='play' && net.mode!=='client') newLevel((Math.random()*2**31)|0);
+  if(e.code==='KeyN' && match.state==='play' && net.mode!=='client') nextMap();
   if(/^Digit[1-4]$/.test(e.code) && net.mode==='off'){ VARIANT=+e.code[5]-1; buildSpawns();
     // re-seat everyone in the new rock
     P.pos=pickSpawn([]); for(const b of bots) b.pos=pickSpawn([P.pos]);
@@ -1806,7 +1868,7 @@ const net={
   hostGone(){
     if(this.mode!=='client') return;
     addFeed('<b>host left</b> — back to offline play');
-    this.leave(true); bots=[]; P.id='H'; newLevel((random()*2**31)|0);
+    this.leave(true); bots=[]; P.id='H'; nextMap();
   },
   leave(quiet=false){
     const was=this.mode;
@@ -1814,7 +1876,7 @@ const net={
     if(this.peer){ try{ this.peer.destroy(); }catch(e){} }
     this.peer=null; this.conn=null; this.mode='off';
     if(was==='host'){ bots=bots.filter(b=>!b.human); rebalanceBots(); }
-    if(was==='client'){ bots=[]; P.id='H'; newLevel((random()*2**31)|0); }
+    if(was==='client'){ bots=[]; P.id='H'; nextMap(); }
     document.getElementById('playBtn').textContent='PLAY OFFLINE';
     if(!quiet) this.setStatus('');
   },
@@ -1860,7 +1922,7 @@ document.getElementById('codeIn').onkeydown=e=>{ if(e.key==='Enter') document.ge
 // ============================================================================
 //  Main loop
 // ============================================================================
-newLevel((Math.random()*2**31)|0);
+nextMap();
 let last=performance.now(), fpsT=0, fpsN=0, fps=0;
 const elScore=document.getElementById('score'), elInfo=document.getElementById('info'),
       elFeed=document.getElementById('feed'), elRel=document.querySelector('#reload i'), elPw=document.getElementById('pw'), elIntro=document.getElementById('intro'), elBoard=document.getElementById('board');
@@ -1885,7 +1947,7 @@ function frame(now){
   } else {
     match.endT-=dt;
     for(const b of bots) if(b.human || net.mode==='client') smoothProxy(b,dt);
-    if(match.endT<=0 && net.mode!=='client') newLevel((Math.random()*2**31)|0);
+    if(match.endT<=0 && net.mode!=='client') nextMap();
   }
   net.tick(dt);
   match.introT=Math.max(0,match.introT-dt);
@@ -1985,7 +2047,7 @@ function frame(now){
   const board=[P,...bots].slice().sort((a,b)=>b.frags-a.frags);
   elScore.innerHTML=`<b>FRAGS ${P.frags} / ${FRAG_LIMIT}</b> &nbsp; deaths ${P.deaths}<br><span style="font-size:13px;opacity:.75">`+
     board.slice(0,4).map(e=>`${tag(e)} ${e.frags}`).join('<br>')+'</span>';
-  elInfo.innerHTML=`cave ${match.level}: ${LV.pal.name} ${LV.shapeName} [N]<br>rock: ${VARIANT_NAMES[VARIANT]} [1-4]<br>scale ${renderScale.toFixed(2)}${renderScale<autoRes.max-.001?' (auto, max '+autoRes.max.toFixed(1)+')':''} [ ]<br>rock detail ${['high','medium','low','lowest'][autoRes.det]} (auto)<br>${fps} fps`;
+  elInfo.innerHTML=`${esc(mapLabel(LV))} [N]<br>rock: ${VARIANT_NAMES[VARIANT]} [1-4]<br>scale ${renderScale.toFixed(2)}${renderScale<autoRes.max-.001?' (auto, max '+autoRes.max.toFixed(1)+')':''} [ ]<br>rock detail ${['high','medium','low','lowest'][autoRes.det]} (auto)<br>${fps} fps`;
   elFeed.innerHTML=feed.map(f=>`<div style="opacity:${Math.min(1,f.t)}">${f.s}</div>`).join('');
   elRel.style.width=(P.cool>0?100*(1-P.cool/P.coolMax):100)+'%';
   // power-up HUD
@@ -2038,7 +2100,7 @@ function frame(now){
   if(labelTick<=0) labelTick=.2;
   // level intro title
   elIntro.style.opacity=Math.min(1,match.introT);
-  if(match.introT>0) elIntro.innerHTML=`CAVE ${match.level} — ${LV.pal.name.toUpperCase()}<small>${LV.shapeName} caves · ${VARIANT_NAMES[VARIANT]} · first to ${FRAG_LIMIT} frags</small>`;
+  if(match.introT>0){ const mn=mapName(LV); elIntro.innerHTML=`${esc(mn.title.toUpperCase())}<small>#${mn.seed} · ${mn.sub} · cave ${match.level} · first to ${FRAG_LIMIT} frags${isFav(LV.seed)?' · ★ favourite':''}</small>`; }
   // end-of-match scoreboard
   if(ending){
     const rows=[P,...bots].slice().sort((a,b)=>b.frags-a.frags);
